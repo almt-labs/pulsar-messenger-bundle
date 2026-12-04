@@ -1,4 +1,5 @@
-# Left out of the archive Composer downloads: only src/, config/, composer.json and the docs reach the users.
+# Left out of the archive Composer downloads: only src/, config/, composer.json,
+# README.md, LICENSE and THIRD_PARTY_NOTICES.md reach the users.
 /.editorconfig export-ignore
 /.env* export-ignore
 /.gitattributes export-ignore

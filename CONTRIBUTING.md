@@ -1,15 +1,17 @@
 # Contributing
 
-The bundle is at the root of the repository: its code is in `src/` and its service definitions in `config/`. The
-tests are in `tests/`, together with a small Symfony 6.4 application in `tests/App/` that registers the bundle. The
-functional tests boot it, and you can use it to try the transport by hand: it has a demo message
-(`tests/App/Message/SendPasswordResetEmail`), its handler, and a command that dispatches it. `bin/console` runs it.
-Its config is in `tests/App/config/`, with the transports in `tests/App/config/packages/messenger.yaml`. The `.env`
-files stay at the root.
+The bundle is at the root of the repository: its code is in `src/`, its service definitions in `config/` and its
+tests in `tests/`.
 
-Only `src/`, `config/`, `composer.json` and the docs reach the projects that install the bundle: `.gitattributes`
-leaves everything else out of the Composer download, and the dev dependencies (FrameworkBundle, PHPUnit…) are in
-`require-dev`.
+`tests/App/` holds a small Symfony 6.4 application that registers the bundle. The functional tests boot it, and
+`bin/console` runs it, so you can try the transport by hand: it has a demo message (`SendPasswordResetEmail`), its
+handler, and the `app:publish-send-password-reset-email` command, which dispatches it. Its config is in
+`tests/App/config/`, with the transports in `tests/App/config/packages/messenger.yaml`. Its project dir is the
+repository root, so the `.env` files and `var/` are there.
+
+Only `src/`, `config/`, `composer.json`, `README.md`, `LICENSE` and `THIRD_PARTY_NOTICES.md` reach the projects
+that install the bundle: `.gitattributes` leaves everything else out of the Composer download. The packages only the
+tests and the test app need (FrameworkBundle, PHPUnit…) are in `require-dev`.
 
 [`AGENTS.md`](AGENTS.md) describes the architecture and the design decisions (lazy connections, the retry topics,
 the forked consumer) in detail. Read it before changing the transport.
