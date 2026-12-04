@@ -1,4 +1,5 @@
 SHELL := /bin/bash
+.SILENT:
 -include .env
 -include .env.dev
 -include .env.local
@@ -16,7 +17,6 @@ COLOR_SESSION := $(shell tput setaf 208)
 COLOR_DEFAULT_VAL := $(shell tput setaf 130)
 
 CMAKE := $(MAKE) --no-print-directory
-SPACE_CHAR=$(subst ,, )
 
 SERVICE_APP=app
 SERVICE_PULSAR=pulsar
