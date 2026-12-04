@@ -8,6 +8,7 @@ use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -30,6 +31,13 @@ class PublishSendPasswordResetEmailCommand extends Command
             InputArgument::OPTIONAL,
             'Email address of the user who requested the password reset',
         );
+        $this->addOption(
+            'count',
+            'c',
+            InputOption::VALUE_REQUIRED,
+            'Number of messages to publish',
+            '1',
+        );
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -46,13 +54,41 @@ class PublishSendPasswordResetEmailCommand extends Command
             return Command::INVALID;
         }
 
-        $message = new SendPasswordResetEmail($email);
+        $count = filter_var($input->getOption('count'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 
-        // Key by email so every reset request of the same user goes to the same partition, in order.
-        $this->bus->dispatch($message, [new MessageKeyStamp($email)]);
+        if (false === $count) {
+            $io->error('The --count option must be a positive integer.');
 
-        $io->success(sprintf('SendPasswordResetEmail message published for "%s".', $email));
+            return Command::INVALID;
+        }
+
+        for ($i = 1; $i <= $count; ++$i) {
+            $recipient = 1 === $count ? $email : self::numberEmail($email, $i);
+
+            // Key by email so every reset request of the same user goes to the same partition, in order.
+            $this->bus->dispatch(new SendPasswordResetEmail($recipient), [new MessageKeyStamp($recipient)]);
+
+            $io->writeln(sprintf('Published for "%s".', $recipient), OutputInterface::VERBOSITY_VERBOSE);
+        }
+
+        $io->success(1 === $count
+            ? sprintf('SendPasswordResetEmail message published for "%s".', $email)
+            : sprintf(
+                '%d SendPasswordResetEmail messages published for "%s".',
+                $count,
+                self::numberEmail($email, 'N'),
+            ));
 
         return Command::SUCCESS;
+    }
+
+    /**
+     * Adds the number as a plus address ("user@example.com" becomes "user+2@example.com"), so each message differs.
+     */
+    private static function numberEmail(string $email, int|string $number): string
+    {
+        $at = (int) strrpos($email, '@');
+
+        return sprintf('%s+%s%s', substr($email, 0, $at), $number, substr($email, $at));
     }
 }
