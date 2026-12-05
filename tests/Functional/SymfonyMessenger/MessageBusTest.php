@@ -2,7 +2,7 @@
 
 namespace AlmtLabs\MessengerPulsarBundle\Tests\Functional\SymfonyMessenger;
 
-use AlmtLabs\MessengerPulsarBundle\Tests\App\Message\SendPasswordResetEmail;
+use AlmtLabs\MessengerPulsarBundle\Tests\Support\Fixture\TestMessage;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Consumer\Consumer;
 use AlmtLabs\MessengerPulsarBundle\Transport\PulsarTransport;
 use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\MessageKeyStamp;
@@ -41,9 +41,9 @@ final class MessageBusTest extends MessengerFunctionalTestCase
         $bus = self::getContainer()->get(MessageBusInterface::class);
         self::assertInstanceOf(MessageBusInterface::class, $bus);
 
-        $sendPasswordResetEmail = new SendPasswordResetEmail('user@example.com');
+        $message = new TestMessage('dispatched');
 
-        $sentEnvelope = $bus->dispatch($sendPasswordResetEmail, [
+        $sentEnvelope = $bus->dispatch($message, [
             new MessageKeyStamp('user@example.com'),
             new MessageSequenceIdStamp(1),
             new DelayStamp(1000),
@@ -63,6 +63,6 @@ final class MessageBusTest extends MessengerFunctionalTestCase
             'headers' => $pulsarMessage->getProperties(),
         ]);
 
-        self::assertEquals($sendPasswordResetEmail, $receivedEnvelope->getMessage());
+        self::assertEquals($message, $receivedEnvelope->getMessage());
     }
 }

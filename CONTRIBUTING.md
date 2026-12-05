@@ -5,9 +5,11 @@ tests in `tests/`.
 
 `tests/App/` holds a small Symfony 6.4 application that registers the bundle. The functional tests boot it, and
 `bin/console` runs it, so you can try the transport by hand: it has a demo message (`SendPasswordResetEmail`), its
-handler, and the `app:publish-send-password-reset-email` command, which dispatches it. Its config is in
-`tests/App/config/`, with the transports in `tests/App/config/packages/messenger.yaml`. Its project dir is the
-repository root, so the `.env` files and `var/` are there.
+handler, and the `app:publish-send-password-reset-email` command, which dispatches it. 
+
+The tests don't use the demo (they use `tests/Support/Fixture/TestMessage`), so you can change its handler freely. 
+Its config is in `tests/App/config/`, with the transports in `tests/App/config/packages/messenger.yaml`. Its project 
+dir is the repository root, so the `.env` files and `var/` are there.
 
 Only `src/`, `config/`, `composer.json`, `README.md`, `LICENSE` and `THIRD_PARTY_NOTICES.md` reach the projects
 that install the bundle: `.gitattributes` leaves everything else out of the Composer download. The packages only the

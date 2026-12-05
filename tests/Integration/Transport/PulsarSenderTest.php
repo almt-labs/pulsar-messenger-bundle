@@ -2,7 +2,7 @@
 
 namespace AlmtLabs\MessengerPulsarBundle\Tests\Integration\Transport;
 
-use AlmtLabs\MessengerPulsarBundle\Tests\App\Message\SendPasswordResetEmail;
+use AlmtLabs\MessengerPulsarBundle\Tests\Support\Fixture\TestMessage;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Consumer\Consumer;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\ProducerFactory;
 use AlmtLabs\MessengerPulsarBundle\Transport\PulsarSender;
@@ -36,8 +36,8 @@ final class PulsarSenderTest extends PulsarIntegrationTestCase
     {
         $sender = $this->createSender();
 
-        $sendPasswordResetEmail = new SendPasswordResetEmail('user@example.com');
-        $envelope = new Envelope($sendPasswordResetEmail);
+        $message = new TestMessage('user');
+        $envelope = new Envelope($message);
 
         $sentEnvelope = $sender->send($envelope);
         $pulsarMessage = $this->pulsarClient->receive($this->pulsarConsumer);
@@ -61,9 +61,9 @@ final class PulsarSenderTest extends PulsarIntegrationTestCase
     {
         $sender = $this->createSender();
 
-        $sendPasswordResetEmail = new SendPasswordResetEmail('user@example.com');
+        $message = new TestMessage('user');
 
-        $sentEnvelope = $sender->send(new Envelope($sendPasswordResetEmail, [new MessageKeyStamp('user-1')]));
+        $sentEnvelope = $sender->send(new Envelope($message, [new MessageKeyStamp('user-1')]));
         $pulsarMessage = $this->pulsarClient->receive($this->pulsarConsumer);
 
         $sentMessageId = $sentEnvelope->last(TransportMessageIdStamp::class)?->getId();
@@ -80,8 +80,8 @@ final class PulsarSenderTest extends PulsarIntegrationTestCase
     {
         $sender = $this->createSender();
 
-        $sendPasswordResetEmail = new SendPasswordResetEmail('user@example.com');
-        $envelope = new Envelope($sendPasswordResetEmail, [new MessageSequenceIdStamp(42)]);
+        $message = new TestMessage('user');
+        $envelope = new Envelope($message, [new MessageSequenceIdStamp(42)]);
 
         $sentEnvelope = $sender->send($envelope);
 
@@ -109,11 +109,11 @@ final class PulsarSenderTest extends PulsarIntegrationTestCase
 
         $sentAt = microtime(true);
         $delayedSentEnvelope = $sender->send(new Envelope(
-            new SendPasswordResetEmail('delayed@example.com'),
+            new TestMessage('delayed'),
             [new DelayStamp(self::DELAY_SECONDS * 1000)],
         ));
         $sentEnvelope = $sender->send(new Envelope(
-            new SendPasswordResetEmail('user@example.com')
+            new TestMessage('user')
         ));
 
         $firstPulsarMessage = $this->pulsarClient->receive($this->pulsarConsumer);

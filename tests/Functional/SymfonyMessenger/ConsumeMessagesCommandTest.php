@@ -2,8 +2,7 @@
 
 namespace AlmtLabs\MessengerPulsarBundle\Tests\Functional\SymfonyMessenger;
 
-use AlmtLabs\MessengerPulsarBundle\Tests\App\Message\SendPasswordResetEmail;
-use AlmtLabs\MessengerPulsarBundle\Tests\Functional\SymfonyMessenger\Fixture\FailingMessage;
+use AlmtLabs\MessengerPulsarBundle\Tests\Support\Fixture\TestMessage;
 use AlmtLabs\MessengerPulsarBundle\Transport\PulsarTransport;
 use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\PulsarReceivedStamp;
 use AlmtLabs\MessengerPulsarBundle\Transport\SymfonyMessenger\EventListener\SendFailedMessageForRetryListenerDecorator;
@@ -69,15 +68,15 @@ final class ConsumeMessagesCommandTest extends MessengerFunctionalTestCase
 
     public function testConsumeHandlesAndAcknowledgesTheMessage(): void
     {
-        $sendPasswordResetEmail = new SendPasswordResetEmail('user@example.com');
-        $this->publish($sendPasswordResetEmail);
+        $message = new TestMessage('handled');
+        $this->publish($message);
 
         $this->consume(limit: 1, timeLimit: self::RECEIVE_TIMEOUT_SECONDS);
 
         self::assertCount(1, $this->receivedEnvelopes);
         self::assertSame([$this->getTopic()], $this->getReceivedTopics());
         self::assertCount(1, $this->handledEnvelopes);
-        self::assertEquals($sendPasswordResetEmail, $this->handledEnvelopes[0]->getMessage());
+        self::assertEquals($message, $this->handledEnvelopes[0]->getMessage());
         self::assertSame([], $this->retriedEnvelopes);
 
         // checks the ack: once the first consumer is closed, the broker redelivers an unacknowledged message to the
@@ -91,7 +90,7 @@ final class ConsumeMessagesCommandTest extends MessengerFunctionalTestCase
 
     public function testFailedMessageIsRetriedOnTheDerivedRetryTopic(): void
     {
-        $failingMessage = new FailingMessage('retried', failures: 1);
+        $failingMessage = new TestMessage('retried', failures: 1);
         $this->publish($failingMessage);
 
         $this->consume(limit: 2, timeLimit: self::RECEIVE_TIMEOUT_SECONDS);
@@ -107,9 +106,9 @@ final class ConsumeMessagesCommandTest extends MessengerFunctionalTestCase
 
     public function testExhaustedMessageGoesToTheFailureTransport(): void
     {
-        // FailingMessage has no routing: it is published with the raw client, not dispatched on the bus, and the
-        // retry and failure listeners send it to the receiving transport and to `failure_transport`, not by routing
-        $failingMessage = new FailingMessage('exhausted', failures: 99);
+        // published with the raw client, not dispatched on the bus: the retry and failure listeners send it to the
+        // receiving transport and to `failure_transport`, not by routing
+        $failingMessage = new TestMessage('exhausted', failures: 99);
         $this->publish($failingMessage);
 
         // subscribes before the worker runs, so the subscription keeps what the worker sends to the failure transport

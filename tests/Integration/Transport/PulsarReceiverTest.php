@@ -2,7 +2,7 @@
 
 namespace AlmtLabs\MessengerPulsarBundle\Tests\Integration\Transport;
 
-use AlmtLabs\MessengerPulsarBundle\Tests\App\Message\SendPasswordResetEmail;
+use AlmtLabs\MessengerPulsarBundle\Tests\Support\Fixture\TestMessage;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Consumer\ConsumerFactory;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\RetryProducerFactory;
 use AlmtLabs\MessengerPulsarBundle\Transport\PulsarReceiver;
@@ -38,9 +38,9 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
     {
         $receiver = $this->createReceiver();
 
-        $sendPasswordResetEmail = new SendPasswordResetEmail('user@example.com');
+        $message = new TestMessage('user');
 
-        $publishedMessageId = $this->publish($sendPasswordResetEmail);
+        $publishedMessageId = $this->publish($message);
         $receivedEnvelope = $this->receive($receiver);
 
         $receivedMessageId = $receivedEnvelope->last(TransportMessageIdStamp::class)?->getId();
@@ -52,7 +52,7 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
         self::assertSame($publishedMessageId, $receivedMessageId);
         self::assertSame($publishedMessageId, $pulsarMessage->getMessageId());
         self::assertSame($this->topic, $pulsarMessage->getTopic());
-        self::assertEquals($sendPasswordResetEmail, $receivedEnvelope->getMessage());
+        self::assertEquals($message, $receivedEnvelope->getMessage());
     }
 
     /**
@@ -74,9 +74,9 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
     {
         $receiver = $this->createReceiver();
 
-        $sendPasswordResetEmail = new SendPasswordResetEmail('user@example.com');
+        $message = new TestMessage('user');
 
-        $this->publish($sendPasswordResetEmail);
+        $this->publish($message);
         $receivedEnvelope = $this->receive($receiver);
         $receiver->ack($receivedEnvelope);
 
@@ -89,9 +89,9 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
     {
         $receiver = $this->createReceiver();
 
-        $sendPasswordResetEmail = new SendPasswordResetEmail('user@example.com');
+        $message = new TestMessage('user');
 
-        $this->publish($sendPasswordResetEmail);
+        $this->publish($message);
         $receivedEnvelope = $this->receive($receiver);
         $receiver->reject($receivedEnvelope);
 
@@ -104,9 +104,9 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
     {
         $receiver = $this->createReceiver();
 
-        $sendPasswordResetEmail = new SendPasswordResetEmail('user@example.com');
+        $message = new TestMessage('user');
 
-        $publishedMessageId = $this->publish($sendPasswordResetEmail);
+        $publishedMessageId = $this->publish($message);
         $this->receive($receiver);
 
         $receiver->close(); // closes the consumer without acknowledging the message
@@ -118,7 +118,7 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
         self::assertNotNull($redeliveredMessageId);
 
         self::assertSame($publishedMessageId, $redeliveredMessageId);
-        self::assertEquals($sendPasswordResetEmail, $redeliveredEnvelope->getMessage());
+        self::assertEquals($message, $redeliveredEnvelope->getMessage());
     }
 
     public function testUndecodableMessageIsRejected(): void
@@ -142,9 +142,9 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
     {
         $receiver = $this->createReceiver();
 
-        $sendPasswordResetEmail = new SendPasswordResetEmail('user@example.com');
+        $message = new TestMessage('user');
 
-        $publishedMessageId = $this->publish($sendPasswordResetEmail);
+        $publishedMessageId = $this->publish($message);
         $failedEnvelope = $this->receive($receiver);
         $receiver->sendToRetry($failedEnvelope->with(new RedeliveryStamp(1)));
         $receiver->ack($failedEnvelope);
@@ -157,16 +157,16 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
         self::assertSame($this->getDerivedRetryTopic(), $retriedPulsarMessage->getTopic());
         self::assertSame($publishedMessageId, $retriedPulsarMessage->getProperties()['original-message-id'] ?? null);
         self::assertSame(1, $retriedEnvelope->last(RedeliveryStamp::class)?->getRetryCount());
-        self::assertEquals($sendPasswordResetEmail, $retriedEnvelope->getMessage());
+        self::assertEquals($message, $retriedEnvelope->getMessage());
     }
 
     public function testMessageFailingAgainStaysOnTheSameRetryTopicAndKeepsTheOriginalMessageId(): void
     {
         $receiver = $this->createReceiver();
 
-        $sendPasswordResetEmail = new SendPasswordResetEmail('user@example.com');
+        $message = new TestMessage('user');
 
-        $originalMessageId = $this->publish($sendPasswordResetEmail);
+        $originalMessageId = $this->publish($message);
         $failedEnvelope = $this->receive($receiver);
         $receiver->sendToRetry($failedEnvelope->with(new RedeliveryStamp(1)));
         $receiver->ack($failedEnvelope);
@@ -182,16 +182,16 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
         self::assertSame($this->getDerivedRetryTopic(), $retriedPulsarMessage->getTopic());
         self::assertSame($originalMessageId, $retriedPulsarMessage->getProperties()['original-message-id'] ?? null);
         self::assertSame(2, $retriedEnvelope->last(RedeliveryStamp::class)?->getRetryCount());
-        self::assertEquals($sendPasswordResetEmail, $retriedEnvelope->getMessage());
+        self::assertEquals($message, $retriedEnvelope->getMessage());
     }
 
     public function testSendToRetryWithSameRetryTopicDeliversTheMessageFromTheOriginalTopic(): void
     {
         $receiver = $this->createReceiver(['retry_topic_mode' => 'same']);
 
-        $sendPasswordResetEmail = new SendPasswordResetEmail('user@example.com');
+        $message = new TestMessage('user');
 
-        $this->publish($sendPasswordResetEmail);
+        $this->publish($message);
         $failedEnvelope = $this->receive($receiver);
         $receiver->sendToRetry($failedEnvelope->with(new RedeliveryStamp(1)));
         $receiver->ack($failedEnvelope);
@@ -203,14 +203,14 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
 
         self::assertSame($this->topic, $retriedPulsarMessage->getTopic());
         self::assertSame(1, $retriedEnvelope->last(RedeliveryStamp::class)?->getRetryCount());
-        self::assertEquals($sendPasswordResetEmail, $retriedEnvelope->getMessage());
+        self::assertEquals($message, $retriedEnvelope->getMessage());
     }
 
     public function testSendToRetryWithDelayStampDelaysTheRetry(): void
     {
         $receiver = $this->createReceiver();
 
-        $this->publish(new SendPasswordResetEmail('user@example.com'));
+        $this->publish(new TestMessage('user'));
         $failedEnvelope = $this->receive($receiver);
 
         $sentToRetryAt = microtime(true);
@@ -229,7 +229,7 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
     {
         $receiver = $this->createReceiver();
 
-        $this->publish(new SendPasswordResetEmail('user@example.com'));
+        $this->publish(new TestMessage('user'));
         $failedEnvelope = $this->receive($receiver);
         $receiver->sendToRetry($failedEnvelope->with(new RedeliveryStamp(1), new MessageKeyStamp('user-1')));
         $receiver->ack($failedEnvelope);
@@ -248,11 +248,11 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
     {
         $receiver = $this->createReceiver();
 
-        $sendPasswordResetEmails = $this->getSendPasswordResetEmails();
+        $messages = $this->getMessages();
 
-        $publishedMessageIds['first'] = $this->publish($sendPasswordResetEmails['first']);
-        $publishedMessageIds['second'] = $this->publish($sendPasswordResetEmails['second']);
-        $publishedMessageIds['third'] = $this->publish($sendPasswordResetEmails['third']);
+        $publishedMessageIds['first'] = $this->publish($messages['first']);
+        $publishedMessageIds['second'] = $this->publish($messages['second']);
+        $publishedMessageIds['third'] = $this->publish($messages['third']);
 
         $foundEnvelope = $receiver->find($publishedMessageIds['second']);
 
@@ -262,7 +262,7 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
             $publishedMessageIds['second'],
             $foundEnvelope->last(TransportMessageIdStamp::class)?->getId()
         );
-        self::assertEquals($sendPasswordResetEmails['second'], $foundEnvelope->getMessage());
+        self::assertEquals($messages['second'], $foundEnvelope->getMessage());
 
         $receiver->ack($foundEnvelope);
 
@@ -273,11 +273,11 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
     {
         $receiver = $this->createReceiver();
 
-        $sendPasswordResetEmails = $this->getSendPasswordResetEmails();
+        $messages = $this->getMessages();
 
-        $publishedMessageIds['first'] = $this->publish($sendPasswordResetEmails['first']);
-        $publishedMessageIds['second'] = $this->publish($sendPasswordResetEmails['second']);
-        $publishedMessageIds['third'] = $this->publish($sendPasswordResetEmails['third']);
+        $publishedMessageIds['first'] = $this->publish($messages['first']);
+        $publishedMessageIds['second'] = $this->publish($messages['second']);
+        $publishedMessageIds['third'] = $this->publish($messages['third']);
 
         self::assertSame(
             array_values($publishedMessageIds),
@@ -299,11 +299,11 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
     {
         $receiver = $this->createReceiver();
 
-        $sendPasswordResetEmails = $this->getSendPasswordResetEmails();
+        $messages = $this->getMessages();
 
-        $publishedMessageIds['first'] = $this->publish($sendPasswordResetEmails['first']);
-        $publishedMessageIds['second'] = $this->publish($sendPasswordResetEmails['second']);
-        $publishedMessageIds['third'] = $this->publish($sendPasswordResetEmails['third']);
+        $publishedMessageIds['first'] = $this->publish($messages['first']);
+        $publishedMessageIds['second'] = $this->publish($messages['second']);
+        $publishedMessageIds['third'] = $this->publish($messages['third']);
 
         $receiver->ack($this->findEnvelope($receiver, $publishedMessageIds['second']));
 
@@ -328,11 +328,11 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
     {
         $receiver = $this->createReceiver();
 
-        $sendPasswordResetEmails = $this->getSendPasswordResetEmails();
+        $messages = $this->getMessages();
 
-        $publishedMessageIds['first'] = $this->publish($sendPasswordResetEmails['first']);
-        $publishedMessageIds['second'] = $this->publish($sendPasswordResetEmails['second']);
-        $publishedMessageIds['third'] = $this->publish($sendPasswordResetEmails['third']);
+        $publishedMessageIds['first'] = $this->publish($messages['first']);
+        $publishedMessageIds['second'] = $this->publish($messages['second']);
+        $publishedMessageIds['third'] = $this->publish($messages['third']);
 
         $receiver->reject($this->findEnvelope($receiver, $publishedMessageIds['second']));
 
@@ -357,11 +357,11 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
     {
         $receiver = $this->createReceiver();
 
-        $sendPasswordResetEmails = $this->getSendPasswordResetEmails();
+        $messages = $this->getMessages();
 
-        $publishedMessageIds['first'] = $this->publish($sendPasswordResetEmails['first']);
-        $publishedMessageIds['second'] = $this->publish($sendPasswordResetEmails['second']);
-        $publishedMessageIds['third'] = $this->publish($sendPasswordResetEmails['third']);
+        $publishedMessageIds['first'] = $this->publish($messages['first']);
+        $publishedMessageIds['second'] = $this->publish($messages['second']);
+        $publishedMessageIds['third'] = $this->publish($messages['third']);
 
         self::assertSame(3, $receiver->getMessageCount());
 
@@ -409,11 +409,11 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
     /**
      * Publishes with the raw client, encoded by the same serializer `PulsarReceiver` decodes with.
      */
-    private function publish(SendPasswordResetEmail $sendPasswordResetEmail): string
+    private function publish(TestMessage $message): string
     {
         return $this->pulsarClient->publish(
             $this->pulsarProducer,
-            new Envelope($sendPasswordResetEmail),
+            new Envelope($message),
             Serializer::create(),
         );
     }
@@ -448,14 +448,14 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
     }
 
     /**
-     * @return array{first: SendPasswordResetEmail, second: SendPasswordResetEmail, third: SendPasswordResetEmail}
+     * @return array{first: TestMessage, second: TestMessage, third: TestMessage}
      */
-    private function getSendPasswordResetEmails(): array
+    private function getMessages(): array
     {
         return [
-            'first' => new SendPasswordResetEmail('first@example.com'),
-            'second' => new SendPasswordResetEmail('second@example.com'),
-            'third' => new SendPasswordResetEmail('third@example.com'),
+            'first' => new TestMessage('first'),
+            'second' => new TestMessage('second'),
+            'third' => new TestMessage('third'),
         ];
     }
 

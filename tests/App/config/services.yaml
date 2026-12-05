@@ -23,6 +23,6 @@ services:
 
 when@test:
     services:
-        # handler of the message the functional tests use to make the worker fail
-        AlmtLabs\MessengerPulsarBundle\Tests\Functional\SymfonyMessenger\Fixture\FailingMessageHandler:
+        # handler of the tests' message (the demo's SendPasswordResetEmail is only for manual tests)
+        AlmtLabs\MessengerPulsarBundle\Tests\Support\Fixture\TestMessageHandler:
             autoconfigure: true
