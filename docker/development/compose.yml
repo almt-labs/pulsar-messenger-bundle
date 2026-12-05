@@ -14,6 +14,12 @@ services:
             PULSAR_PREFIX_brokerClientAuthenticationPlugin: "org.apache.pulsar.client.impl.auth.AuthenticationToken"
             PULSAR_PREFIX_brokerClientAuthenticationParameters: "{'token':'${BROKER_CLIENT_TOKEN}'}"
             PULSAR_PREFIX_tokenSecretKey: "${PULSAR_SECRECT_KEY}"
+            # Retention without a time limit (-1) also keeps the broker from deleting an inactive topic, such as a
+            # failure topic nobody has subscribed to yet, with its messages. Both are limited by size only.
+            PULSAR_PREFIX_defaultRetentionTimeInMinutes: "-1"
+            PULSAR_PREFIX_defaultRetentionSizeInMB: "1024"
+            PULSAR_PREFIX_backlogQuotaDefaultLimitGB: "1"
+            PULSAR_PREFIX_backlogQuotaDefaultLimitSecond: "-1"
         command: >
             bash -c "
               bin/apply-config-from-env.py conf/standalone.conf &&
