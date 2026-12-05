@@ -1,4 +1,7 @@
-# Set in .env; CI overrides it to test other PHP versions
+# check=skip=InvalidDefaultArgInFrom
+
+# Set in .env, and passed by Compose as a build arg; CI overrides it to test other PHP versions. No default, so the
+# version stays in one place: a build without the arg fails, hence the skipped check above.
 ARG PHP_VERSION
 
 FROM php:${PHP_VERSION}-cli-trixie AS app_dev
