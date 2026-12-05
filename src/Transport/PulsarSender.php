@@ -69,6 +69,7 @@ final class PulsarSender implements SenderInterface
 
         try {
             $topic = $this->producerFactory->getTopic();
+            $maxReconnects = $this->producerFactory->getMaxReconnects();
         } catch (OptionsException $exception) {
             throw new TransportException($exception->getMessage(), 0, $exception);
         }
@@ -87,6 +88,7 @@ final class PulsarSender implements SenderInterface
                     'topic' => $topic,
                     'producer' => $this->producerFactory->getName(),
                 ],
+                $maxReconnects,
             );
 
             $this->logger->info('Message published.', [

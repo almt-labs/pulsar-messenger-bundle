@@ -199,6 +199,30 @@ final class PulsarReceiverTest extends TestCase
         self::assertSame('1:3:0', $envelope->last(TransportMessageIdStamp::class)?->getId());
     }
 
+    public function testSendToRetryDoesNotReconnectWhenRetryProducerMaxReconnectsIsZero(): void
+    {
+        $this->createFactories([
+            'consumer' => [
+                'topic' => self::TOPIC,
+                'subscription' => ['name' => 'sub'],
+                'retry_producer' => ['max_reconnects' => 0],
+            ],
+        ]);
+
+        $previous = new IOException('Broken pipe');
+        $retryProducer = $this->createMock(Producer::class);
+        $retryProducer->method('send')->willThrowException($previous);
+
+        $this->retryProducerFactory->expects($this->once())->method('createForTopic')->willReturn($retryProducer);
+
+        try {
+            $this->createReceiver()->sendToRetry($this->createReceivedEnvelope($this->createMessage()));
+            self::fail('A TransportException was expected.');
+        } catch (TransportException $ex) {
+            self::assertSame($previous, $ex->getPrevious());
+        }
+    }
+
     /**
      * Fails with a RuntimeException (e.g. no handshake), which is not a lost connection, so it isn't reconnected.
      */

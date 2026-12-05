@@ -255,6 +255,7 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
         // resolved before the send, like the topic in `PulsarSender::send()`, so the catch below always has it
         try {
             $retryTopic = $this->consumerFactory->getRetryTopic($topic);
+            $maxReconnects = $this->retryProducerFactory->getMaxReconnects();
         } catch (OptionsException $exception) {
             throw new TransportException($exception->getMessage(), 0, $exception);
         }
@@ -272,6 +273,7 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
                     'topic' => $retryTopic,
                     'producer' => $this->retryProducerFactory->getName(),
                 ],
+                $maxReconnects,
             );
 
             $this->logger->info('Message sent to retry.', [

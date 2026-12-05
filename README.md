@@ -95,6 +95,7 @@ php bin/console almt-labs:pulsar:config-reference
 | `producer.topic` | | |
 | `producer.compression_type` | `NONE` | `NONE`, `ZLIB` or `ZSTD` |
 | `producer.initial_subscription_name` | | Creates this subscription with the producer, so no message is lost before a consumer subscribes |
+| `producer.max_reconnects` | `3` | Reconnects when the connection is lost while sending; `0` fails at once. See [Sending](#sending) |
 | `consumer.name` | | |
 | `consumer.topic` / `consumer.topics` | | One topic, or a list |
 | `consumer.subscription.name` | | Required |
@@ -105,7 +106,7 @@ php bin/console almt-labs:pulsar:config-reference
 | `consumer.reconnect_policy.interval` | `3` | In seconds |
 | `consumer.reconnect_policy.limit` | `5` | |
 | `consumer.retry_topic_mode` | `derived` | See [Retries](#retries) |
-| `consumer.retry_producer.*` | | `name`, `compression_type` and `initial_subscription_name` of the producers that send retries |
+| `consumer.retry_producer.*` | | `name`, `compression_type`, `initial_subscription_name` and `max_reconnects` of the producers that send retries |
 
 ## Sending
 
@@ -134,10 +135,12 @@ $bus->dispatch(new PlaceOrder($orderId), [
   to `Shared` subscriptions: other subscription types receive the message immediately.
 
 If the send fails because the connection to the broker is lost (an idle connection closed by the broker, a broker
-restart, a network error), the transport reconnects and sends the message again, up to 3 times: first at once, then
-after about 500 ms and 1 s. If every attempt fails, or the send fails for another reason, the transport throws
-Messenger's `TransportException`. A send that reached the broker before the connection was lost can be published
-twice: use `MessageSequenceIdStamp` with deduplication to discard the duplicate.
+restart, a network error), the transport reconnects and sends the message again, up to `producer.max_reconnects`
+times (3 by default): first at once, then after about 500 ms, 1 s, 2 s and so on, at most 5 s apart. If every attempt
+fails, or the send fails for another reason, the transport throws Messenger's `TransportException`. Each attempt can
+wait up to `connection.connect_timeout` when the broker can't be reached, so lower `max_reconnects` (or set it to
+`0`) when a slow failure is worse than a failed send, as in a web request. A send that reached the broker before the
+connection was lost can be published twice: use `MessageSequenceIdStamp` with deduplication to discard the duplicate.
 
 ## Consuming
 
@@ -167,7 +170,8 @@ Use a `Shared` subscription for retries with a delay: with the other types, Puls
 
 The retry producers use the `connection` section and the optional `consumer.retry_producer` section, not
 `producer`, so a transport that sends and consumes can configure each side separately. When the connection to the
-broker is lost, they reconnect and publish the retry again, the same way as [when sending](#sending).
+broker is lost, they reconnect and publish the retry again, the same way as [when sending](#sending), up to
+`consumer.retry_producer.max_reconnects` times (3 by default).
 
 ### Failure transport
 

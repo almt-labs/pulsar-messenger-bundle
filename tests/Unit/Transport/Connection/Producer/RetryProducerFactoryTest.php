@@ -24,6 +24,7 @@ final class RetryProducerFactoryTest extends TestCase
                     'name' => 'retry-producer',
                     'compression_type' => 'ZLIB',
                     'initial_subscription_name' => 'sub',
+                    'max_reconnects' => 1,
                 ],
             ],
         ]);
@@ -34,6 +35,7 @@ final class RetryProducerFactoryTest extends TestCase
         self::assertSame('retry-producer', $options->getProducerName());
         self::assertSame('sub', $options->getInitialSubscriptionName());
         self::assertSame(CompressionType::ZLIB_VALUE, $factory->getCompressionType());
+        self::assertSame(1, $factory->getMaxReconnects());
     }
 
     public function testCreateOptionsForTopicIgnoresTheProducerSectionAndTheConfiguredTopics(): void
@@ -43,6 +45,7 @@ final class RetryProducerFactoryTest extends TestCase
                 'name' => 'producer-1',
                 'topic' => 'persistent://public/default/b',
                 'compression_type' => 'ZSTD',
+                'max_reconnects' => 0,
             ],
             'consumer' => ['topic' => 'persistent://public/default/a', 'subscription' => self::SUBSCRIPTION],
         ]);
@@ -52,6 +55,7 @@ final class RetryProducerFactoryTest extends TestCase
         self::assertSame([self::RETRY_TOPIC], $options->getTopics());
         self::assertNull($factory->getName());
         self::assertSame(CompressionType::NONE_VALUE, $factory->getCompressionType());
+        self::assertSame(3, $factory->getMaxReconnects());
     }
 
     public function testCreateOptionsForTopicUsesTheClientDefaultsWithoutRetryProducerConfig(): void

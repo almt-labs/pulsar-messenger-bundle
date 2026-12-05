@@ -25,11 +25,13 @@ use Symfony\Component\Config\Definition\Processor;
  *     topic?: ?string,
  *     compression_type: string,
  *     initial_subscription_name?: ?string,
+ *     max_reconnects: int,
  * }
  * @phpstan-type PulsarRetryProducerConfig array{
  *     name?: ?string,
  *     compression_type: string,
  *     initial_subscription_name?: ?string,
+ *     max_reconnects: int,
  * }
  * @phpstan-type PulsarSubscriptionConfig array{
  *     name: string,
@@ -286,6 +288,11 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
             ->append(self::stringNode('initial_subscription_name')
                 ->info('Creates this subscription with the producer, so no message is lost before a consumer.')
             )
+            ->integerNode('max_reconnects')
+                ->info('Reconnects and sends again when the connection is lost: 0 fails at once.')
+                ->min(0)
+                ->defaultValue(3)
+            ->end()
         ;
     }
 

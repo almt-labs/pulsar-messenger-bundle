@@ -91,6 +91,16 @@ class ProducerFactory
     }
 
     /**
+     * How many times a send reconnects when the connection is lost (see `ProducerReconnector`).
+     *
+     * @throws OptionsException
+     */
+    public function getMaxReconnects(): int
+    {
+        return $this->getProducerConfig()['max_reconnects'];
+    }
+
+    /**
      * @return CompressionType::*_VALUE
      *
      * @throws OptionsException

@@ -4,6 +4,7 @@ namespace AlmtLabs\MessengerPulsarBundle\Tests\Unit\Transport\Connection\Produce
 
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\ProducerReconnector;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -24,6 +25,7 @@ final class ProducerReconnectorTest extends TestCase
                 ++$drops;
             },
             [],
+            3,
         );
 
         self::assertSame('1:2:0', $result);
@@ -54,7 +56,8 @@ final class ProducerReconnectorTest extends TestCase
             static function () use (&$drops): void {
                 ++$drops;
             },
-            []
+            [],
+            3,
         );
 
         self::assertSame('1:2:0', $result);
@@ -77,15 +80,24 @@ final class ProducerReconnectorTest extends TestCase
             static function (): void {
             },
             [],
+            3,
         );
 
         self::assertSame('1:2:0', $result);
     }
 
     /**
-     * Sleeps about 1.5 seconds: the second and third reconnects wait before sending again.
+     * @return iterable<string, array{int}>
      */
-    public function testSendGivesUpAfterThreeReconnects(): void
+    public static function maxReconnectsProvider(): iterable
+    {
+        yield 'no reconnect' => [0];
+        // a single reconnect is immediate, so the test doesn't sleep
+        yield 'one reconnect' => [1];
+    }
+
+    #[DataProvider('maxReconnectsProvider')]
+    public function testSendGivesUpAfterTheMaxReconnects(int $maxReconnects): void
     {
         $previous = new IOException('Broken pipe');
         $calls = 0;
@@ -102,13 +114,14 @@ final class ProducerReconnectorTest extends TestCase
                     ++$drops;
                 },
                 [],
+                $maxReconnects,
             );
         } catch (IOException $exception) {
             self::assertSame($previous, $exception);
         }
 
-        self::assertSame(ProducerReconnector::MAX_RECONNECTS + 1, $calls);
-        self::assertSame(ProducerReconnector::MAX_RECONNECTS, $drops);
+        self::assertSame($maxReconnects + 1, $calls);
+        self::assertSame($maxReconnects, $drops);
     }
 
     public function testSendDoesNotReconnectAfterAnErrorThatIsNotALostConnection(): void
@@ -128,6 +141,7 @@ final class ProducerReconnectorTest extends TestCase
                     ++$drops;
                 },
                 [],
+                3,
             );
         } catch (RuntimeException $exception) {
             self::assertSame($previous, $exception);

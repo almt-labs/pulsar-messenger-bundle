@@ -128,6 +128,24 @@ final class PulsarSenderTest extends TestCase
         }
     }
 
+    public function testSendDoesNotReconnectWhenMaxReconnectsIsZero(): void
+    {
+        $this->producerFactory = $this->createProducerFactory([
+            'producer' => ['topic' => self::TOPIC, 'max_reconnects' => 0],
+        ]);
+
+        $previous = new IOException('Broken pipe');
+        $this->producer->method('send')->willThrowException($previous);
+        $this->producerFactory->expects($this->once())->method('create')->willReturn($this->producer);
+
+        try {
+            $this->createSender()->send(new Envelope(new \stdClass()));
+            self::fail('A TransportException was expected.');
+        } catch (TransportException $ex) {
+            self::assertSame($previous, $ex->getPrevious());
+        }
+    }
+
     public function testSendCreatesANewConnectionAfterAFailedSend(): void
     {
         $this->producer
