@@ -9,6 +9,7 @@ use AlmtLabs\MessengerPulsarBundle\Transport\PulsarSender;
 use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\MessageKeyStamp;
 use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\MessageSequenceIdStamp;
 use PHPUnit\Framework\Attributes\CoversClass;
+use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\TransportException;
@@ -23,6 +24,13 @@ use Symfony\Component\Messenger\Transport\Serialization\Serializer;
 #[CoversClass(PulsarSender::class)]
 final class PulsarSenderTest extends PulsarIntegrationTestCase
 {
+    /**
+     * Longer than the time the broker takes to close an idle connection: it pings every `keepAliveIntervalSeconds`
+     * (5 in `docker/development/compose.yml`) and closes the connection when no answer came by the next ping, so
+     * after 5 to 10 seconds. The margin keeps the test from racing the broker's second ping.
+     */
+    private const IDLE_SECONDS = 11;
+
     private Consumer $pulsarConsumer;
 
     protected function setUp(): void
@@ -132,15 +140,56 @@ final class PulsarSenderTest extends PulsarIntegrationTestCase
         self::assertDelayed($elapsedSeconds);
     }
 
+    public function testSendReconnectsWhenTheBrokerClosedTheIdleConnection(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::once())
+            ->method('warning')
+            ->with('Pulsar producer connection lost, reconnecting.');
+
+        $sender = $this->createSender(maxReconnects: 1, logger: $logger);
+
+        $firstSentEnvelope = $sender->send(new Envelope(new TestMessage('first')));
+        $firstPulsarMessage = $this->pulsarClient->receive($this->pulsarConsumer);
+
+        self::assertSame(
+            $firstSentEnvelope->last(TransportMessageIdStamp::class)?->getId(),
+            $firstPulsarMessage->getMessageId(),
+        );
+
+        // the PHP client answers the broker's pings only while it reads the socket, so the broker closes both idle
+        // connections, the sender's and the raw consumer's
+        sleep(self::IDLE_SECONDS);
+
+        $secondSentEnvelope = $sender->send(new Envelope(new TestMessage('second')));
+        $secondSentMessageId = $secondSentEnvelope->last(TransportMessageIdStamp::class)?->getId();
+
+        self::assertNotNull($secondSentMessageId);
+
+        // the raw consumer of setUp() lost its connection too, so a new one reads the subscription; the broker may
+        // also redeliver the first message to it, since it was never acknowledged
+        $pulsarConsumer = $this->pulsarClient->createConsumer($this->topic, self::SUBSCRIPTION);
+        $receivedMessageIds = array_map(
+            static fn ($pulsarMessage): string => $pulsarMessage->getMessageId(),
+            $this->pulsarClient->receiveAll($pulsarConsumer),
+        );
+
+        self::assertContains($secondSentMessageId, $receivedMessageIds);
+    }
+
     /**
      * Only the producer section is set, as in a producer-only transport.
      */
-    private function createSender(?string $dsn = null): PulsarSender
-    {
+    private function createSender(
+        ?string $dsn = null,
+        int $maxReconnects = 0,
+        LoggerInterface $logger = new NullLogger(),
+    ): PulsarSender {
         $options = [
             'topic' => $this->topic,
             'connection' => $this->getConnectionConfig(),
             'producer' => [
+                'max_reconnects' => $maxReconnects,
                 // creates the subscription with the producer, so messages sent before the first receive are kept
                 'initial_subscription_name' => self::SUBSCRIPTION,
             ],
@@ -148,7 +197,7 @@ final class PulsarSenderTest extends PulsarIntegrationTestCase
 
         return new PulsarSender(
             new ProducerFactory($dsn ?? $this->getDsn(), $options),
-            new NullLogger(),
+            $logger,
             Serializer::create(),
         );
     }

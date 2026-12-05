@@ -20,6 +20,10 @@ services:
             PULSAR_PREFIX_defaultRetentionSizeInMB: "1024"
             PULSAR_PREFIX_backlogQuotaDefaultLimitGB: "1"
             PULSAR_PREFIX_backlogQuotaDefaultLimitSecond: "-1"
+            # The broker pings every client connection at this interval and closes it if no answer comes within the
+            # next one (default 30). The PHP client answers only while it reads the socket, so an idle connection is
+            # closed after 10 to 20 seconds, and the next send reconnects (ProducerReconnector).
+            PULSAR_PREFIX_keepAliveIntervalSeconds: "5"
         command: >
             bash -c "
               bin/apply-config-from-env.py conf/standalone.conf &&
