@@ -30,7 +30,7 @@ A [Symfony Messenger](https://symfony.com/doc/6.4/messenger.html) transport for
 composer require almt-labs/pulsar-messenger-bundle
 ```
 
-The bundle registers the transport factory and the retry listener by itself: there's nothing to add to
+The bundle registers the transport factory by itself: there's nothing to add to
 `services.yaml`.
 
 ## Configuration
@@ -70,9 +70,6 @@ framework:
   round.
 - The topic can be set once at the root (`topic`), for both sides, or in `producer.topic` and
   `consumer.topic`/`consumer.topics`, but not in both places.
-- Nothing connects to Pulsar when the container is built. Each side connects on its first use, so a broker that is
-  down or an invalid option fails inside `send()` or the worker, as a Messenger `TransportException`, and is logged on
-  the `messenger` Monolog channel, with the rest of Messenger's logs.
 
 ### Options reference
 
@@ -86,12 +83,12 @@ php bin/console almt-labs:pulsar:config-reference
 | Option | Default | Description |
 |---|---|---|
 | `topic` | | Topic of both sides |
-| `connection.connect_timeout` | `10` | In seconds |
+| `connection.connect_timeout` | `10` | In seconds. How long the producer, the consumer and the retry producers wait to open their connection to the broker that serves the topic, on each connect and reconnect. |
 | `connection.jwt_token` | | JWT used to authenticate |
 | `connection.proxy_url` | | For example `pulsar://proxy:6650` |
 | `connection.tls.cert` / `key` / `cacert` | | Paths to the client certificate, its key and the CA certificates. Requires a `pulsar+ssl://` DSN, and the files must exist |
 | `connection.tls.verify_peer` / `verify_host` | `true` | |
-| `producer.name` | | Must be unique per topic: leave it unset when several processes send to the topic |
+| `producer.name` | | Must be unique per topic: while a producer is connected, the broker refuses another with the same name, so only one process at a time can send with the transport. Leave it unset when several processes send to the topic, such as concurrent PHP-FPM workers or several instances. Unset, the client generates a random name for each connection. Required to deduplicate with `MessageSequenceIdStamp`, see [Sending](#sending) |
 | `producer.topic` | | |
 | `producer.compression_type` | `NONE` | `NONE`, `ZLIB` or `ZSTD` |
 | `producer.initial_subscription_name` | | Creates this subscription with the producer, so no message is lost before a consumer subscribes |
@@ -102,11 +99,13 @@ php bin/console almt-labs:pulsar:config-reference
 | `consumer.subscription.type` | `Shared` | `Exclusive`, `Shared`, `Failover` or `Key_Shared` |
 | `consumer.subscription.initial_position` | `Latest` | `Earliest` or `Latest` |
 | `consumer.receive_queue_size` | `1000` | |
-| `consumer.reconnect_policy.status` | `false` | Reconnect the consumer when the connection drops |
+| `consumer.reconnect_policy.status` | `false` | Reconnect the consumer when the connection drops while it receives messages. It doesn't apply to acknowledging: a failed ack closes the connection, the worker gets a `TransportException`, and the broker delivers the message again |
 | `consumer.reconnect_policy.interval` | `3` | In seconds |
 | `consumer.reconnect_policy.limit` | `5` | |
 | `consumer.retry_topic_mode` | `derived` | See [Retries](#retries) |
-| `consumer.retry_producer.*` | | `name`, `compression_type`, `initial_subscription_name` and `max_reconnects` of the producers that send retries |
+| `consumer.retry_producer.compression_type` | `NONE` | `NONE`, `ZLIB` or `ZSTD` |
+| `consumer.retry_producer.initial_subscription_name` | | Creates this subscription with the retry producer, so no retry is lost before a consumer subscribes to the retry topic |
+| `consumer.retry_producer.max_reconnects` | `3` | Reconnects when the connection is lost while sending a retry; `0` fails at once. See [Retries](#retries) |
 
 ## Sending
 
@@ -130,7 +129,18 @@ $bus->dispatch(new PlaceOrder($orderId), [
 - `MessageKeyStamp` sets the message key. Pulsar uses it to route messages with the same key to the same partition,
   to deliver them to the same consumer on a `Key_Shared` subscription, and for topic compaction.
 - `MessageSequenceIdStamp` sets the sequence ID, which the broker uses to discard duplicates when deduplication is
-  enabled on the namespace or topic. It is scoped to the producer, so give the producer a fixed `name`.
+  enabled on the namespace or topic. The broker keeps the last sequence ID of each producer name and drops any
+  message whose ID isn't higher, so deduplication needs:
+  - a fixed `producer.name`: without one, the client generates a random name for each connection, so a message sent
+    again after a reconnect or a restart comes from a new name and isn't recognized;
+  - a single process sending with that name: while one producer is connected, the broker refuses another with the
+    same name, so concurrent PHP-FPM workers or several instances can't share it;
+  - sequence IDs that only increase, such as an auto-increment ID: a random value or a UUID makes the broker drop
+    real messages as duplicates.
+
+  This fits a single publisher, such as a process that publishes the messages of an outbox table. It only removes
+  the duplicates the producer creates: the consumer side is still at-least-once, so handlers should be idempotent
+  in any case.
 - `DelayStamp` uses Pulsar's delayed delivery. The delay is rounded up to whole seconds, and Pulsar applies it only
   to `Shared` subscriptions: other subscription types receive the message immediately.
 
@@ -173,7 +183,9 @@ Use a `Shared` subscription for retries with a delay: with the other types, Puls
 The retry producers use the `connection` section and the optional `consumer.retry_producer` section, not
 `producer`, so a transport that sends and consumes can configure each side separately. When the connection to the
 broker is lost, they reconnect and publish the retry again, the same way as [when sending](#sending), up to
-`consumer.retry_producer.max_reconnects` times (3 by default).
+`consumer.retry_producer.max_reconnects` times (3 by default). They have no name option: the client gives each one
+a random name, so any number of workers can send retries to the same retry topic. Pulsar allows only one connected
+producer per name and topic, and a fixed name only helps deduplication, which doesn't apply to retries.
 
 ### Failure transport
 

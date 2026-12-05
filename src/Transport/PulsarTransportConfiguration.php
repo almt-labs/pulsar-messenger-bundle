@@ -28,7 +28,6 @@ use Symfony\Component\Config\Definition\Processor;
  *     max_reconnects: int,
  * }
  * @phpstan-type PulsarRetryProducerConfig array{
- *     name?: ?string,
  *     compression_type: string,
  *     initial_subscription_name?: ?string,
  *     max_reconnects: int,
@@ -261,12 +260,12 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
         $node = new ArrayNodeDefinition('retry_producer');
 
         $children = $node
-            ->info('The producers that send failed messages to their retry topic. They have no topic option.')
+            ->info(
+                'The producers that send failed messages to their retry topic. They have no topic option, and no name '
+                .'option: the client names each one randomly, so several workers can send retries to the same topic.'
+            )
             ->addDefaultsIfNotSet()
             ->children()
-                ->append(self::stringNode('name')
-                    ->info('Must be unique per topic: leave it unset when several workers consume the transport.')
-                )
         ;
 
         self::appendProducerSettings($children);

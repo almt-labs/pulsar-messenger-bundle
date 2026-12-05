@@ -69,7 +69,6 @@ final class PulsarTransportConfigurationTest extends TestCase
             'topics' => [self::TOPIC, 'persistent://public/default/b'],
             'retry_topic_mode' => PulsarTransportConfiguration::RETRY_TOPIC_MODE_SAME,
             'retry_producer' => [
-                'name' => 'retry',
                 'compression_type' => 'ZSTD',
                 'initial_subscription_name' => 's',
                 'max_reconnects' => 0,
@@ -214,6 +213,10 @@ final class PulsarTransportConfigurationTest extends TestCase
         yield 'topic in retry_producer' => [
             $consumer(['retry_producer' => ['topic' => self::TOPIC]]),
             'Unrecognized option "topic" under "options.consumer.retry_producer"',
+        ];
+        yield 'name in retry_producer' => [
+            $consumer(['retry_producer' => ['name' => 'retry']]),
+            'Unrecognized option "name" under "options.consumer.retry_producer"',
         ];
         yield 'invalid retry_producer compression type' => [
             $consumer(['retry_producer' => ['compression_type' => 'LZ4']]),

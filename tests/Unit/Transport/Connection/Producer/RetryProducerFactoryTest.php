@@ -21,7 +21,6 @@ final class RetryProducerFactoryTest extends TestCase
             'consumer' => [
                 'subscription' => self::SUBSCRIPTION,
                 'retry_producer' => [
-                    'name' => 'retry-producer',
                     'compression_type' => 'ZLIB',
                     'initial_subscription_name' => 'sub',
                     'max_reconnects' => 1,
@@ -32,7 +31,7 @@ final class RetryProducerFactoryTest extends TestCase
         $options = $factory->createOptionsForTopic(self::RETRY_TOPIC);
 
         self::assertSame([self::RETRY_TOPIC], $options->getTopics());
-        self::assertSame('retry-producer', $options->getProducerName());
+        self::assertNull($factory->getName());
         self::assertSame('sub', $options->getInitialSubscriptionName());
         self::assertSame(CompressionType::ZLIB_VALUE, $factory->getCompressionType());
         self::assertSame(1, $factory->getMaxReconnects());

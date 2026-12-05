@@ -255,10 +255,18 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
         // resolved before the send, like the topic in `PulsarSender::send()`, so the catch below always has it
         try {
             $retryTopic = $this->consumerFactory->getRetryTopic($topic);
-            $maxReconnects = $this->retryProducerFactory->getMaxReconnects();
         } catch (OptionsException $exception) {
             throw new TransportException($exception->getMessage(), 0, $exception);
         }
+
+        $logContext = [
+            'failed_message_id' => $failedMessageId,
+            'original_message_id' => $properties['original-message-id'],
+            'class' => $messageClass,
+            'topic' => $topic,
+            'retry_topic' => $retryTopic,
+            'payload' => $messagePayload,
+        ];
 
         try {
             $retryMessageId = $this->producerReconnector->send(
@@ -270,20 +278,16 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
                 ),
                 fn () => $this->closeRetryProducerConnection($retryTopic),
                 [
-                    'topic' => $retryTopic,
-                    'producer' => $this->retryProducerFactory->getName(),
+                    'retry_count' => $retryCount,
+                    ...$logContext,
                 ],
-                $maxReconnects,
+                $this->retryProducerFactory->getMaxReconnects(),
             );
 
             $this->logger->info('Message sent to retry.', [
-                'retry_message_id' => $retryMessageId,
-                'failed_message_id' => $failedMessageId,
-                'original_message_id' => $properties['original-message-id'],
-                'topic' => $topic,
-                'class' => $messageClass,
-                'payload' => $messagePayload,
                 'retry_count' => $retryCount,
+                'retry_message_id' => $retryMessageId,
+                ...$logContext,
             ]);
 
             return $envelope->with(new TransportMessageIdStamp($retryMessageId));
@@ -295,11 +299,7 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
             $this->logger->error(
                 'Failed to send message to retry.',
                 [
-                    'failed_message_id' => $failedMessageId,
-                    'topic' => $topic,
-                    'retry_topic' => $retryTopic,
-                    'class' => $messageClass,
-                    'payload' => $messagePayload,
+                    ...$logContext,
                     'exception' => $exception,
                 ]
             );
@@ -473,18 +473,12 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
     private function getRetryProducerConnection(string $retryTopic): ProducerConnection
     {
         if (!isset($this->retryProducerConnections[$retryTopic])) {
-            $producerName = $this->retryProducerFactory->getName();
             $producer = $this->retryProducerFactory->createForTopic($retryTopic);
 
-            $this->retryProducerConnections[$retryTopic] = new ProducerConnection(
-                $this->logger,
-                $producer,
-                $producerName,
-            );
+            $this->retryProducerConnections[$retryTopic] = new ProducerConnection($this->logger, $producer);
 
             $this->logger->debug('Retry producer connection established.', [
-                'producer' => $producerName,
-                'topic' => $retryTopic,
+                'retry_topic' => $retryTopic,
             ]);
         }
 
