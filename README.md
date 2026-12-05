@@ -212,17 +212,22 @@ framework:
                             initial_position: "Earliest"
 ```
 
+Messenger sends a message that has no retries left to the failure transport, which publishes it to the failure topic
+with its producer. So the transport needs a `producer` section: leave it empty (`producer: ~`) to
+use the defaults, or set the producer options you need. Don't set `producer.name`: every worker sends its failed 
+messages to the same failure topic, and the broker accepts only one connected producer per name, so the other workers 
+would fail to send theirs.
+
+The `consumer` section is for `messenger:failed:show`, `messenger:failed:retry` and `messenger:failed:remove`, which
+read the failure topic. To list the messages, the transport receives every waiting message without acknowledging it,
+so these commands are slow on a large backlog.
+
 It uses `retry_topic_mode: same` because the failure topic doesn't have the problem `derived` solves. `derived` is
 for topics that several subscriptions read, typically several applications: each subscription retries its own
 failed messages on its own retry topic, so a retry doesn't reach the other subscriptions, which already handled the
 message. The failure topic belongs to one application and has a single `Exclusive` subscription, so no other
 subscription can receive its retries.
 
-Messenger sends a message that has no retries left to the failure transport through its sender, so the transport
-needs a `producer` section, which publishes to the root `topic`. The `consumer` section is for
-`messenger:failed:show`, `messenger:failed:retry` and `messenger:failed:remove`, which read the failure topic. To
-list the messages, the transport receives every waiting message without acknowledging it, so these commands are slow
-on a large backlog.
 
 ## Serializer
 

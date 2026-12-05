@@ -14,8 +14,6 @@ framework:
                     topic: "persistent://almt-labs/dlq/messenger-pulsar"
                     connection:
                         jwt_token: "%env(MESSENGER_TOKEN)%"
-                    producer:
-                        name: "messenger-pulsar"
                     consumer:
                         name: "messenger-pulsar"
                         retry_topic_mode: same
