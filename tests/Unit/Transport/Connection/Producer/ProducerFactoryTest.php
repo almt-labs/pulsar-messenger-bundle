@@ -13,6 +13,7 @@ use Pulsar\Proto\CompressionType;
 final class ProducerFactoryTest extends TestCase
 {
     private const DSN = 'pulsar://localhost:6650';
+    private const TOPIC_RULE = 'Set the topic in exactly one place: at the root or in "producer".';
 
     public function testCreateUsesTheProducerConfig(): void
     {
@@ -86,11 +87,11 @@ final class ProducerFactoryTest extends TestCase
         ];
         yield 'root and producer topic' => [
             ['topic' => 'persistent://public/default/a', 'producer' => ['topic' => 'persistent://public/default/a']],
-            'The root options cannot be set when producer options are set.',
+            self::TOPIC_RULE,
         ];
         yield 'no topic' => [
             ['producer' => []],
-            "When producer options aren't set, the root topic option is required.",
+            self::TOPIC_RULE,
         ];
         yield 'invalid option, reported by PulsarTransportConfiguration' => [
             ['producer' => ['topic' => 'persistent://public/default/a', 'compression_type' => 'LZ4']],

@@ -112,20 +112,17 @@ class ConsumerFactory
      */
     private function getTopics(string $subscriptionName): array
     {
-        $rootTopic = $this->getConfig()['topic'] ?? null;
         $consumerConfig = $this->getConsumerConfig();
         $topic = $consumerConfig['topic'] ?? null;
-        // PulsarTransportConfiguration rejects "topic" and "topics" together
+        // PulsarTransportConfiguration requires the topic in exactly one place: the root, "topic" or "topics"
         $topics = null === $topic ? $consumerConfig['topics'] : [$topic];
 
-        if (!empty($topics)) {
-            if (!empty($rootTopic)) {
-                throw new OptionsException('The root options cannot be set when consumer options are set.');
-            }
-        } elseif (empty($rootTopic)) {
-            throw new OptionsException("When consumer options aren't set, the root topic option is required.");
-        } else {
-            $topics = [$rootTopic];
+        if ([] === $topics) {
+            $topics = [
+                $this->getConfig()['topic']
+                    // unreachable: see above
+                    ?? throw new OptionsException('No topic configured for the Pulsar consumer.'),
+            ];
         }
 
         if (!$this->isRetryTopicDerived()) {

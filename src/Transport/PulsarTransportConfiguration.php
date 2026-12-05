@@ -129,6 +129,15 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
                 ->append(self::producerNode())
                 ->append(self::consumerNode())
             ->end()
+            // `process()` removes the other side's section first, so each rule only sees the side being processed
+            ->validate()
+                ->ifTrue(static fn (array $options): bool => !self::isTopicInOnePlace($options, self::SIDE_PRODUCER))
+                ->thenInvalid('Set the topic in exactly one place: at the root or in "producer".')
+            ->end()
+            ->validate()
+                ->ifTrue(static fn (array $options): bool => !self::isTopicInOnePlace($options, self::SIDE_CONSUMER))
+                ->thenInvalid('Set the topic in exactly one place: at the root or in "consumer" ("topic" or "topics").')
+            ->end()
         ;
 
         return $treeBuilder;
@@ -293,6 +302,25 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
                 ->defaultValue(3)
             ->end()
         ;
+    }
+
+    /**
+     * Whether the topic of the given side is set in exactly one place: at the root, or in the side's section (`topic`,
+     * or `topics` for the consumer). True when the section isn't set, since the side isn't configured then.
+     *
+     * @param array<mixed> $options
+     * @param self::SIDE_* $side
+     */
+    private static function isTopicInOnePlace(array $options, string $side): bool
+    {
+        if (!isset($options[$side])) {
+            return true;
+        }
+
+        $section = $options[$side];
+        $hasSectionTopic = is_array($section) && (isset($section['topic']) || !empty($section['topics']));
+
+        return isset($options['topic']) !== $hasSectionTopic;
     }
 
     /**

@@ -64,22 +64,11 @@ class ProducerFactory
      */
     public function getTopic(): string
     {
-        $rootTopic = $this->getConfig()['topic'] ?? null;
-        $topic = $this->getProducerConfig()['topic'] ?? null;
-
-        if (!empty($topic)) {
-            if (!empty($rootTopic)) {
-                throw new OptionsException('The root options cannot be set when producer options are set.');
-            }
-
-            return $topic;
-        }
-
-        if (empty($rootTopic)) {
-            throw new OptionsException("When producer options aren't set, the root topic option is required.");
-        }
-
-        return $rootTopic;
+        // the producer section first, so a missing section fails with its own message
+        return $this->getProducerConfig()['topic']
+            ?? $this->getConfig()['topic']
+            // unreachable: PulsarTransportConfiguration requires the topic at the root or in "producer"
+            ?? throw new OptionsException('No topic configured for the Pulsar producer.');
     }
 
     /**

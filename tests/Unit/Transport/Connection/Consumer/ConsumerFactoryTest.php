@@ -15,6 +15,8 @@ use Pulsar\SubscriptionType;
 final class ConsumerFactoryTest extends TestCase
 {
     private const DSN = 'pulsar://localhost:6650';
+    private const TOPIC_RULE
+        = 'Set the topic in exactly one place: at the root or in "consumer" ("topic" or "topics").';
     private const SUBSCRIPTION_NAME = 'sub';
 
     /**
@@ -234,6 +236,7 @@ final class ConsumerFactoryTest extends TestCase
     ): void {
         $factory = $this->createFactory([
             'consumer' => [
+                'topic' => 'persistent://public/default/a',
                 'retry_topic_mode' => $retryTopicMode,
                 'subscription' => ['name' => $subscriptionName],
             ],
@@ -256,11 +259,11 @@ final class ConsumerFactoryTest extends TestCase
                 'topic' => 'persistent://public/default/a',
                 'consumer' => ['topic' => 'persistent://public/default/a', 'subscription' => ['name' => 'sub']],
             ],
-            'The root options cannot be set when consumer options are set.',
+            self::TOPIC_RULE,
         ];
         yield 'no topic' => [
             ['consumer' => ['subscription' => ['name' => 'sub']]],
-            "When consumer options aren't set, the root topic option is required.",
+            self::TOPIC_RULE,
         ];
         yield 'invalid option, reported by PulsarTransportConfiguration' => [
             [

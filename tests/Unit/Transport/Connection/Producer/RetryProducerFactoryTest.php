@@ -12,6 +12,7 @@ use Pulsar\Proto\CompressionType;
 final class RetryProducerFactoryTest extends TestCase
 {
     private const DSN = 'pulsar://localhost:6650';
+    private const TOPIC = 'persistent://public/default/a';
     private const RETRY_TOPIC = 'persistent://public/default/a-sub-retry';
     private const SUBSCRIPTION = ['name' => 'sub'];
 
@@ -19,6 +20,7 @@ final class RetryProducerFactoryTest extends TestCase
     {
         $factory = $this->createFactory([
             'consumer' => [
+                'topic' => self::TOPIC,
                 'subscription' => self::SUBSCRIPTION,
                 'retry_producer' => [
                     'compression_type' => 'ZLIB',
@@ -59,7 +61,7 @@ final class RetryProducerFactoryTest extends TestCase
 
     public function testCreateOptionsForTopicUsesTheClientDefaultsWithoutRetryProducerConfig(): void
     {
-        $factory = $this->createFactory(['consumer' => ['subscription' => self::SUBSCRIPTION]]);
+        $factory = $this->createFactory(['consumer' => ['topic' => self::TOPIC, 'subscription' => self::SUBSCRIPTION]]);
 
         $options = $factory->createOptionsForTopic(self::RETRY_TOPIC);
 
@@ -72,7 +74,7 @@ final class RetryProducerFactoryTest extends TestCase
     {
         $factory = $this->createFactory([
             'producer' => ['compression_type' => 'LZ4'],
-            'consumer' => ['subscription' => self::SUBSCRIPTION],
+            'consumer' => ['topic' => self::TOPIC, 'subscription' => self::SUBSCRIPTION],
         ]);
 
         self::assertSame([self::RETRY_TOPIC], $factory->createOptionsForTopic(self::RETRY_TOPIC)->getTopics());
@@ -82,6 +84,7 @@ final class RetryProducerFactoryTest extends TestCase
     {
         $config = [
             'consumer' => [
+                'topic' => self::TOPIC,
                 'subscription' => self::SUBSCRIPTION,
                 'retry_producer' => ['compression_type' => 'LZ4'],
             ],

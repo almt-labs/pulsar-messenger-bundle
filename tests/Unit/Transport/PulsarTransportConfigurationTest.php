@@ -14,6 +14,10 @@ final class PulsarTransportConfigurationTest extends TestCase
 {
     private const TOPIC = 'persistent://public/default/a';
     private const SUBSCRIPTION = ['name' => 'sub'];
+    private const PRODUCER_TOPIC_RULE
+        = 'Invalid configuration for path "options": Set the topic in exactly one place: at the root or in "producer".';
+    private const CONSUMER_TOPIC_RULE
+        = 'Invalid configuration for path "options": Set the topic in exactly one place: at the root or in "consumer"';
 
     public function testProcessFillsInTheDefaultsOfTheProducerSide(): void
     {
@@ -113,6 +117,15 @@ final class PulsarTransportConfigurationTest extends TestCase
                 'consumer' => ['topic' => self::TOPIC, 'subscription' => self::SUBSCRIPTION],
             ],
         ];
+        // the producer's topic rule would fail (root and producer topic), but only the consumer side is processed
+        yield 'topic rule of the other side' => [
+            PulsarTransportConfiguration::SIDE_CONSUMER,
+            [
+                'topic' => self::TOPIC,
+                'producer' => ['topic' => self::TOPIC],
+                'consumer' => ['subscription' => self::SUBSCRIPTION],
+            ],
+        ];
     }
 
     /**
@@ -126,7 +139,12 @@ final class PulsarTransportConfigurationTest extends TestCase
     {
         $config = PulsarTransportConfiguration::process($options, $side);
 
-        self::assertSame([$side], array_keys($config));
+        $otherSide = PulsarTransportConfiguration::SIDE_PRODUCER === $side
+            ? PulsarTransportConfiguration::SIDE_CONSUMER
+            : PulsarTransportConfiguration::SIDE_PRODUCER;
+
+        self::assertArrayHasKey($side, $config);
+        self::assertArrayNotHasKey($otherSide, $config);
     }
 
     /**
@@ -141,6 +159,18 @@ final class PulsarTransportConfigurationTest extends TestCase
         yield 'unknown root option' => [
             ['topic' => self::TOPIC, 'topci' => self::TOPIC],
             'Unrecognized option "topci" under "options"',
+        ];
+        yield 'root and consumer topic' => [
+            ['topic' => self::TOPIC] + $consumer([]),
+            self::CONSUMER_TOPIC_RULE,
+        ];
+        yield 'root and consumer topics' => [
+            ['topic' => self::TOPIC, 'consumer' => ['topics' => [self::TOPIC], 'subscription' => self::SUBSCRIPTION]],
+            self::CONSUMER_TOPIC_RULE,
+        ];
+        yield 'no consumer topic' => [
+            ['consumer' => ['subscription' => self::SUBSCRIPTION]],
+            self::CONSUMER_TOPIC_RULE,
         ];
         yield 'empty root topic' => [
             ['topic' => ''],
@@ -245,6 +275,14 @@ final class PulsarTransportConfigurationTest extends TestCase
      */
     public static function invalidProducerOptionsProvider(): iterable
     {
+        yield 'root and producer topic' => [
+            ['topic' => self::TOPIC, 'producer' => ['topic' => self::TOPIC]],
+            self::PRODUCER_TOPIC_RULE,
+        ];
+        yield 'no producer topic' => [
+            ['producer' => []],
+            self::PRODUCER_TOPIC_RULE,
+        ];
         yield 'unknown producer option' => [
             ['producer' => ['topic' => self::TOPIC, 'compresion_type' => 'ZLIB']],
             'Unrecognized option "compresion_type" under "options.producer"',
