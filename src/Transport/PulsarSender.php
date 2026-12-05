@@ -73,6 +73,12 @@ final class PulsarSender implements SenderInterface
             throw new TransportException($exception->getMessage(), 0, $exception);
         }
 
+        $logContext = [
+            'topic' => $topic,
+            'class' => $messageClass,
+            'payload' => $messagePayload,
+        ];
+
         try {
             $messageId = $this->producerReconnector->send(
                 fn (): string => $this->getProducerConnection()->send(
@@ -84,7 +90,7 @@ final class PulsarSender implements SenderInterface
                 ),
                 fn () => $this->close(),
                 [
-                    'topic' => $topic,
+                    ...$logContext,
                     'producer' => $this->producerFactory->getName(),
                 ],
                 $this->producerFactory->getMaxReconnects(),
@@ -92,9 +98,7 @@ final class PulsarSender implements SenderInterface
 
             $this->logger->info('Message published.', [
                 'id' => $messageId,
-                'topic' => $topic,
-                'class' => $messageClass,
-                'payload' => $messagePayload,
+                ...$logContext,
             ]);
 
             return $envelope->with(new TransportMessageIdStamp($messageId));
@@ -108,9 +112,7 @@ final class PulsarSender implements SenderInterface
             $this->logger->alert(
                 'Failed to publish message.',
                 [
-                    'topic' => $topic,
-                    'class' => $messageClass,
-                    'payload' => $messagePayload,
+                    ...$logContext,
                     'exception' => $exception,
                 ]
             );
