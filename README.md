@@ -159,9 +159,11 @@ acknowledged and a copy of it is sent again, with the delay from the retry strat
 `consumer.retry_topic_mode` chooses where the copy goes:
 
 - `derived` (the default): the bundle changes where the copy goes. It goes to a retry topic,
-  `<topic>-<subscription>-retry`, so each subscription retries independently. The consumer subscribes to its topics
-  and to their retry topics by itself. A message that fails on a retry topic before reaching the
-  retry strategy's `max_retries` stays on it: the bundle acknowledges it and publishes a copy to the same retry topic.
+  `<topic>-<subscription>-retry`, like Pulsar's
+  [retry letter topic](https://pulsar.apache.org/docs/5.0.x/concepts-messaging/#retry-letter-topic), so each
+  subscription retries independently. The consumer subscribes to its topics and to their retry topics by itself. A
+  message that fails on a retry topic before reaching the retry strategy's `max_retries` stays on it: the bundle
+  acknowledges it and publishes a copy to the same retry topic.
 - `same`: the copy goes back to the original topic, as Messenger does with the other transports. Every subscription
   of the topic receives the retry, so use it only when the transport is the topic's only subscription, as with a
   failure transport.
