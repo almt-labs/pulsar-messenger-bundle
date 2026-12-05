@@ -133,6 +133,12 @@ $bus->dispatch(new PlaceOrder($orderId), [
 - `DelayStamp` uses Pulsar's delayed delivery. The delay is rounded up to whole seconds, and Pulsar applies it only
   to `Shared` subscriptions: other subscription types receive the message immediately.
 
+If the send fails because the connection to the broker is lost (an idle connection closed by the broker, a broker
+restart, a network error), the transport reconnects and sends the message again, up to 3 times: first at once, then
+after about 500 ms and 1 s. If every attempt fails, or the send fails for another reason, the transport throws
+Messenger's `TransportException`. A send that reached the broker before the connection was lost can be published
+twice: use `MessageSequenceIdStamp` with deduplication to discard the duplicate.
+
 ## Consuming
 
 ```bash
@@ -145,20 +151,23 @@ broker delivers the message again, so handlers should be idempotent (at-least-on
 ### Retries
 
 When a handler fails and Messenger's `retry_strategy` allows another attempt, the bundle doesn't send a negative
-acknowledgement. It acknowledges the message and publishes a copy to a retry topic, with the delay from the retry
-strategy as Pulsar's delayed delivery. `consumer.retry_topic_mode` chooses the retry topic:
+acknowledgement. It keeps Messenger's default behaviour, the same as with the other transports: the failed message is
+acknowledged and a copy of it is sent again, with the delay from the retry strategy as Pulsar's delayed delivery.
+`consumer.retry_topic_mode` chooses where the copy goes:
 
-- `derived` (the default): `<topic>-<subscription>-retry`, so each subscription retries independently. The consumer
-  subscribes to its topics and to their retry topics by itself. A message that fails on a retry topic stays on it.
-- `same`: the original topic. Every subscription of the topic receives the retry, so use it only when the transport
-  is the topic's only subscription, as with a failure transport.
+- `derived` (the default): the bundle changes where the copy goes. It goes to a retry topic,
+  `<topic>-<subscription>-retry`, so each subscription retries independently. The consumer subscribes to its topics
+  and to their retry topics by itself. A message that fails on a retry topic before reaching the
+  retry strategy's `max_retries` stays on it: the bundle acknowledges it and publishes a copy to the same retry topic.
+- `same`: the copy goes back to the original topic, as Messenger does with the other transports. Every subscription
+  of the topic receives the retry, so use it only when the transport is the topic's only subscription, as with a
+  failure transport.
 
 Use a `Shared` subscription for retries with a delay: with the other types, Pulsar delivers the retry immediately.
 
 The retry producers use the `connection` section and the optional `consumer.retry_producer` section, not
-`producer`, so a transport that sends and consumes can configure each side separately. Leave `retry_producer.name`
-unset when several workers consume the transport, since they all send to the same retry topic and Pulsar requires
-producer names to be unique per topic.
+`producer`, so a transport that sends and consumes can configure each side separately. When the connection to the
+broker is lost, they reconnect and publish the retry again, the same way as [when sending](#sending).
 
 ### Failure transport
 
@@ -191,9 +200,11 @@ failed messages on its own retry topic, so a retry doesn't reach the other subsc
 message. The failure topic belongs to one application and has a single `Exclusive` subscription, so no other
 subscription can receive its retries.
 
-`messenger:failed:show`, `messenger:failed:retry` and `messenger:failed:remove` work with it. To list the messages,
-the transport receives every waiting message without acknowledging it, and the broker delivers the messages again
-once the command ends. `getMessageCount()` works the same way, so it is slow on a large backlog.
+Messenger sends a message that has no retries left to the failure transport through its sender, so the transport
+needs a `producer` section, which publishes to the root `topic`. The `consumer` section is for
+`messenger:failed:show`, `messenger:failed:retry` and `messenger:failed:remove`, which read the failure topic. To
+list the messages, the transport receives every waiting message without acknowledging it, so these commands are slow
+on a large backlog.
 
 ## Serializer
 
