@@ -25,9 +25,10 @@ use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
 use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
 use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
+use Symfony\Component\Messenger\Transport\Receiver\QueueReceiverInterface;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 
-final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwareInterface
+final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwareInterface, QueueReceiverInterface
 {
     private ?ConsumerConnection $consumerConnection = null;
 
@@ -88,41 +89,24 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
      */
     public function get(): iterable
     {
-        try {
-            $message = $this->getConsumerConnection()->get();
+        return $this->receive(null);
+    }
 
-            if (null === $message) {
-                return [];
-            }
-
-            $envelope = $this->createEnvelope($message);
-
-            $messageId = $message->getMessageId();
-            $topic = $message->getTopic();
-            $messageClass = get_class($envelope->getMessage());
-            $messagePayload = $message->getPayload();
-
-            $this->logger->info('Message received.', [
-                'id' => $messageId,
-                'topic' => $topic,
-                'class' => $messageClass,
-                'payload' => $messagePayload,
-            ]);
-
-            return [$envelope];
-        } catch (ConnectException|IOException|MessageNotFound|OptionsException|RuntimeException  $exception) {
-            // the client may be left in a broken state (e.g. no handshake); the next call creates a new connection
-            $this->close();
-
-            $this->logger->error(
-                'Failed to receive message.',
-                [
-                    'exception' => $exception,
-                ]
-            );
-
-            throw new TransportException($exception->getMessage(), 0, $exception);
-        }
+    /**
+     * Receives some messages from the given queues only, for the `--queues` option of `messenger:consume`. A queue is
+     * one of the configured topics; with `retry_topic_mode: derived`, its retry topic is read too.
+     *
+     * @param string[] $queueNames
+     *
+     * @return iterable<Envelope>
+     *
+     * @throws TransportException             If there is an issue communicating with the transport, or a queue isn't
+     *                                        a configured topic
+     * @throws MessageDecodingFailedException
+     */
+    public function getFromQueues(array $queueNames): iterable
+    {
+        return $this->receive(array_values($queueNames));
     }
 
     /**
@@ -381,6 +365,59 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
     }
 
     /**
+     * The body of `get()` (null: every configured topic) and `getFromQueues()`.
+     *
+     * @param list<string>|null $queueNames
+     *
+     * @return iterable<Envelope>
+     *
+     * @throws TransportException
+     * @throws MessageDecodingFailedException
+     */
+    private function receive(?array $queueNames): iterable
+    {
+        $queuesContext = null === $queueNames ? [] : ['queues' => $queueNames];
+
+        try {
+            $message = $this->getConsumerConnection($queueNames)->get();
+
+            if (null === $message) {
+                return [];
+            }
+
+            $envelope = $this->createEnvelope($message);
+
+            $messageId = $message->getMessageId();
+            $topic = $message->getTopic();
+            $messageClass = get_class($envelope->getMessage());
+            $messagePayload = $message->getPayload();
+
+            $this->logger->info('Message received.', [
+                'id' => $messageId,
+                'topic' => $topic,
+                'class' => $messageClass,
+                'payload' => $messagePayload,
+                ...$queuesContext,
+            ]);
+
+            return [$envelope];
+        } catch (ConnectException|IOException|MessageNotFound|OptionsException|RuntimeException  $exception) {
+            // the client may be left in a broken state (e.g. no handshake); the next call creates a new connection
+            $this->close();
+
+            $this->logger->error(
+                'Failed to receive message.',
+                [
+                    ...$queuesContext,
+                    'exception' => $exception,
+                ]
+            );
+
+            throw new TransportException($exception->getMessage(), 0, $exception);
+        }
+    }
+
+    /**
      * @throws MessageDecodingFailedException
      * @throws TransportException
      */
@@ -440,21 +477,28 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
      * Creates the connection on the first call, inside the try/catch of the calling method, so a connection or config
      * error is logged and turned into a TransportException like any other receive failure.
      *
+     * The connection subscribes to the queues of the first call (null: every configured topic) and keeps them: a
+     * worker always reads the same way, `get()` or `getFromQueues()` with the same queues, and other queues mean
+     * another `messenger:consume` process.
+     *
+     * @param list<string>|null $queueNames
+     *
      * @throws ConnectException
      * @throws IOException
      * @throws OptionsException
      * @throws RuntimeException
      */
-    private function getConsumerConnection(): ConsumerConnection
+    private function getConsumerConnection(?array $queueNames = null): ConsumerConnection
     {
         if (null === $this->consumerConnection) {
             $consumerName = $this->consumerFactory->getName();
-            $consumer = $this->consumerFactory->create();
+            $consumer = $this->consumerFactory->create($queueNames);
 
             $this->consumerConnection = new ConsumerConnection($this->logger, $consumer, $consumerName);
 
             $this->logger->debug('Consumer connection established.', [
                 'consumer' => $consumerName,
+                ...(null === $queueNames ? [] : ['queues' => $queueNames]),
             ]);
         }
 

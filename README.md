@@ -161,6 +161,18 @@ php bin/console messenger:consume orders
 The worker acknowledges a message once it is handled. If the worker stops or loses its connection before that, the
 broker delivers the message again, so handlers should be idempotent (at-least-once delivery).
 
+### Consuming only some topics
+
+A transport that consumes several topics (`consumer.topics`) can be limited to some of them with `--queues`. Each
+queue name is one of the transport's configured topics, written exactly as in the config:
+
+```bash
+php bin/console messenger:consume orders --queues=persistent://public/default/orders-eu
+```
+
+The worker subscribes to the named topics and, with `retry_topic_mode: derived`, to their retry topics, so a message
+that fails is retried by the same worker. A name that isn't a configured topic makes the worker fail.
+
 ### Retries
 
 When a handler fails and Messenger's `retry_strategy` allows another attempt, the bundle doesn't send a negative

@@ -27,6 +27,7 @@ final class PulsarReceiverTest extends TestCase
 {
     private const DSN = 'pulsar://localhost:6650';
     private const TOPIC = 'persistent://public/default/test';
+    private const OTHER_TOPIC = 'persistent://public/default/other';
 
     private Consumer&MockObject $consumer;
 
@@ -94,6 +95,71 @@ final class PulsarReceiverTest extends TestCase
         $envelopes = [...$receiver->get()];
 
         self::assertCount(1, $envelopes);
+    }
+
+    public function testGetFromQueuesKeepsTheConnectionForTheSameQueues(): void
+    {
+        $this->createFactories([
+            'consumer' => ['topics' => [self::TOPIC, self::OTHER_TOPIC], 'subscription' => ['name' => 'sub']],
+        ]);
+
+        $this->consumer->expects($this->exactly(2))->method('receive')->willReturn($this->createMessage());
+        $this->consumer->expects($this->never())->method('close');
+
+        $this->consumerFactory
+            ->expects($this->once())
+            ->method('create')
+            ->with([self::TOPIC, self::OTHER_TOPIC])
+            ->willReturn($this->consumer);
+
+        $receiver = $this->createReceiver();
+
+        $receiver->getFromQueues([self::TOPIC, self::OTHER_TOPIC]);
+        $receiver->getFromQueues([self::TOPIC, self::OTHER_TOPIC]);
+    }
+
+    public function testGetFromQueuesTurnsAnUnknownQueueIntoATransportExceptionAndLogsIt(): void
+    {
+        $this->consumerFactory = $this->getMockBuilder(ConsumerFactory::class)
+            ->setConstructorArgs([
+                self::DSN,
+                ['consumer' => ['topic' => self::TOPIC, 'subscription' => ['name' => 'sub']]],
+            ])
+            ->onlyMethods([])
+            ->getMock();
+
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())->method('error')->with('Failed to receive message.');
+
+        $this->expectException(TransportException::class);
+        $this->expectExceptionMessage('Queue "'.self::OTHER_TOPIC.'" is not a topic of this Pulsar transport.');
+
+        $this->createReceiver(logger: $logger)->getFromQueues([self::OTHER_TOPIC]);
+    }
+
+    public function testGetFromQueuesCreatesANewConnectionAfterAFailedReceive(): void
+    {
+        $this->consumer->method('receive')->willThrowException(new IOException('Reconnection Fail'));
+        $this->consumer->expects($this->once())->method('close');
+
+        $newConsumer = $this->createMock(Consumer::class);
+        $newConsumer->method('receive')->willReturn($this->createMessage());
+
+        $this->consumerFactory
+            ->expects($this->exactly(2))
+            ->method('create')
+            ->with([self::TOPIC])
+            ->willReturnOnConsecutiveCalls($this->consumer, $newConsumer);
+
+        $receiver = $this->createReceiver();
+
+        try {
+            $receiver->getFromQueues([self::TOPIC]);
+            self::fail('A TransportException was expected.');
+        } catch (TransportException) {
+        }
+
+        self::assertCount(1, [...$receiver->getFromQueues([self::TOPIC])]);
     }
 
     public function testAckTurnsAnAckErrorIntoATransportExceptionAndLogsIt(): void

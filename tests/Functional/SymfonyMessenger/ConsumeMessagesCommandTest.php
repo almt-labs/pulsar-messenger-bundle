@@ -104,6 +104,25 @@ final class ConsumeMessagesCommandTest extends MessengerFunctionalTestCase
         self::assertEquals($failingMessage, $this->handledEnvelopes[0]->getMessage());
     }
 
+    /**
+     * `--queues` makes the worker call `getFromQueues()`, which reads the named topic and its retry topic.
+     */
+    public function testConsumeWithQueuesHandlesTheMessageAndItsRetry(): void
+    {
+        $failingMessage = new TestMessage('queues', failures: 1);
+        $this->publish($failingMessage);
+
+        $this->consume(limit: 2, timeLimit: self::RECEIVE_TIMEOUT_SECONDS, queues: [$this->getTopic()]);
+
+        self::assertSame(
+            [$this->getTopic(), $this->getRetryTopic(self::RECEIVER_SUBSCRIPTION)],
+            $this->getReceivedTopics(),
+        );
+        self::assertCount(1, $this->retriedEnvelopes);
+        self::assertCount(1, $this->handledEnvelopes);
+        self::assertEquals($failingMessage, $this->handledEnvelopes[0]->getMessage());
+    }
+
     public function testExhaustedMessageGoesToTheFailureTransport(): void
     {
         // published with the raw client, not dispatched on the bus: the retry and failure listeners send it to the
@@ -143,8 +162,10 @@ final class ConsumeMessagesCommandTest extends MessengerFunctionalTestCase
 
     /**
      * The time limit stops the worker if the expected messages never arrive, so a broken test fails instead of hanging.
+     *
+     * @param list<string> $queues passed as `--queues` when not empty
      */
-    private function consume(int $limit, int $timeLimit): void
+    private function consume(int $limit, int $timeLimit, array $queues = []): void
     {
         $commandTester = new CommandTester((new Application(self::$kernel))->find('messenger:consume'));
 
@@ -153,6 +174,7 @@ final class ConsumeMessagesCommandTest extends MessengerFunctionalTestCase
                 'receivers' => [self::RECEIVER],
                 '--limit' => (string) $limit,
                 '--time-limit' => (string) $timeLimit,
+                ...([] === $queues ? [] : ['--queues' => $queues]),
             ],
             ['interactive' => false],
         );

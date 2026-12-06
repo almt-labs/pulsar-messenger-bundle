@@ -227,6 +227,90 @@ final class ConsumerFactoryTest extends TestCase
         self::assertSame($expected, $options->getTopics());
     }
 
+    /**
+     * @return iterable<string, array{string, list<string>, list<string>}>
+     */
+    public static function queuesProvider(): iterable
+    {
+        $a = 'persistent://public/default/a';
+        $b = 'persistent://public/default/b';
+        $c = 'persistent://public/default/c';
+        $derived = PulsarTransportConfiguration::RETRY_TOPIC_MODE_DERIVED;
+        $same = PulsarTransportConfiguration::RETRY_TOPIC_MODE_SAME;
+
+        yield 'one queue, with its retry topic' => [$derived, [$b], [$b, $b.'-sub-retry']];
+        yield 'configured order, duplicates ignored' => [
+            $derived,
+            [$c, $a, $c],
+            [$a, $a.'-sub-retry', $c, $c.'-sub-retry'],
+        ];
+        yield 'same mode, no retry topic' => [$same, [$b], [$b]];
+    }
+
+    /**
+     * @param list<string> $queueNames
+     * @param list<string> $expected
+     */
+    #[DataProvider('queuesProvider')]
+    public function testCreateSubscribesOnlyToTheQueues(
+        string $retryTopicMode,
+        array $queueNames,
+        array $expected,
+    ): void {
+        $options = $this->createFactory([
+            'consumer' => [
+                'topics' => [
+                    'persistent://public/default/a',
+                    'persistent://public/default/b',
+                    'persistent://public/default/c',
+                ],
+                'retry_topic_mode' => $retryTopicMode,
+                'subscription' => ['name' => self::SUBSCRIPTION_NAME],
+            ],
+        ])->createOptions($queueNames);
+
+        self::assertSame($expected, $options->getTopics());
+    }
+
+    public function testCreateAcceptsTheRootTopicAsAQueue(): void
+    {
+        $options = $this->createFactory([
+            'topic' => 'persistent://public/default/a',
+            'consumer' => ['subscription' => ['name' => self::SUBSCRIPTION_NAME]],
+        ])->createOptions(['persistent://public/default/a']);
+
+        self::assertSame(
+            ['persistent://public/default/a', 'persistent://public/default/a-sub-retry'],
+            $options->getTopics(),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{list<string>}>
+     */
+    public static function invalidQueuesProvider(): iterable
+    {
+        yield 'unknown queue' => [['persistent://public/default/a', 'persistent://public/default/other']];
+        yield 'derived retry topic' => [['persistent://public/default/a-sub-retry']];
+        yield 'no queue' => [[]];
+    }
+
+    /**
+     * @param list<string> $queueNames
+     */
+    #[DataProvider('invalidQueuesProvider')]
+    public function testCreateRejectsInvalidQueues(array $queueNames): void
+    {
+        $this->expectException(OptionsException::class);
+
+        $this->createFactory([
+            'consumer' => [
+                'topics' => ['persistent://public/default/a', 'persistent://public/default/b'],
+                'subscription' => ['name' => self::SUBSCRIPTION_NAME],
+            ],
+        ])->createOptions($queueNames);
+    }
+
     #[DataProvider('retryTopicProvider')]
     public function testGetRetryTopic(
         string $subscriptionName,

@@ -38,14 +38,16 @@ class ConsumerFactory
     }
 
     /**
+     * @param list<string>|null $queueNames the configured topics to subscribe to (see `getTopics()`); null for all
+     *
      * @throws ConnectException
      * @throws IOException
      * @throws RuntimeException
      * @throws OptionsException
      */
-    public function create(): Consumer
+    public function create(?array $queueNames = null): Consumer
     {
-        $consumer = new Consumer($this->dsn, $this->createOptions());
+        $consumer = new Consumer($this->dsn, $this->createOptions($queueNames));
 
         $consumer->connect();
 
@@ -53,9 +55,11 @@ class ConsumerFactory
     }
 
     /**
+     * @param list<string>|null $queueNames the configured topics to subscribe to (see `getTopics()`); null for all
+     *
      * @throws OptionsException
      */
-    public function createOptions(): ConsumerOptions
+    public function createOptions(?array $queueNames = null): ConsumerOptions
     {
         $consumerOptions = ClientOptionsConfigurator::configure(new ConsumerOptions(), $this->dsn, $this->getConfig());
 
@@ -65,7 +69,7 @@ class ConsumerFactory
 
         $subscriptionName = $this->getSubscriptionName();
 
-        $consumerOptions->setTopics($this->getTopics($subscriptionName));
+        $consumerOptions->setTopics($this->getTopics($subscriptionName, $queueNames));
 
         $consumerOptions->setSubscription($subscriptionName);
 
@@ -103,26 +107,22 @@ class ConsumerFactory
     }
 
     /**
-     * Returns the topics the consumer subscribes to: the configured ones and, when the retry topic is derived,
-     * their retry topics for the given subscription, each topic followed by its retry topic, without duplicates.
+     * Returns the topics the consumer subscribes to: the configured ones (only those named in `$queueNames`, the
+     * `--queues` of `messenger:consume`, when given) and, when the retry topic is derived, their retry topics for the
+     * given subscription, each topic followed by its retry topic, without duplicates.
+     *
+     * @param list<string>|null $queueNames
      *
      * @return list<string>
      *
      * @throws OptionsException
      */
-    private function getTopics(string $subscriptionName): array
+    private function getTopics(string $subscriptionName, ?array $queueNames = null): array
     {
-        $consumerConfig = $this->getConsumerConfig();
-        $topic = $consumerConfig['topic'] ?? null;
-        // PulsarTransportConfiguration requires the topic in exactly one place: the root, "topic" or "topics"
-        $topics = null === $topic ? $consumerConfig['topics'] : [$topic];
+        $topics = $this->getConfiguredTopics();
 
-        if ([] === $topics) {
-            $topics = [
-                $this->getConfig()['topic']
-                    // unreachable: see above
-                    ?? throw new OptionsException('No topic configured for the Pulsar consumer.'),
-            ];
+        if (null !== $queueNames) {
+            $topics = $this->filterTopics($topics, $queueNames);
         }
 
         if (!$this->isRetryTopicDerived()) {
@@ -138,6 +138,59 @@ class ConsumerFactory
 
         // a configured retry topic derives to itself
         return array_values(array_unique($topicsWithRetry));
+    }
+
+    /**
+     * @return list<string>
+     *
+     * @throws OptionsException
+     */
+    private function getConfiguredTopics(): array
+    {
+        $consumerConfig = $this->getConsumerConfig();
+        $topic = $consumerConfig['topic'] ?? null;
+        // PulsarTransportConfiguration requires the topic in exactly one place: the root, "topic" or "topics"
+        $topics = null === $topic ? $consumerConfig['topics'] : [$topic];
+
+        if ([] === $topics) {
+            $topics = [
+                $this->getConfig()['topic']
+                    // unreachable: see above
+                    ?? throw new OptionsException('No topic configured for the Pulsar consumer.'),
+            ];
+        }
+
+        return $topics;
+    }
+
+    /**
+     * Keeps the configured topics named in `$queueNames`, in their configured order. Every name must be a configured
+     * topic: the consumer reads only what the transport is configured for.
+     *
+     * @param list<string> $topics
+     * @param list<string> $queueNames
+     *
+     * @return list<string>
+     *
+     * @throws OptionsException
+     */
+    private function filterTopics(array $topics, array $queueNames): array
+    {
+        if ([] === $queueNames) {
+            throw new OptionsException('No queue given: pass at least one topic of the Pulsar transport.');
+        }
+
+        foreach ($queueNames as $queueName) {
+            if (!in_array($queueName, $topics, true)) {
+                throw new OptionsException(sprintf(
+                    'Queue "%s" is not a topic of this Pulsar transport. Its topics are: "%s".',
+                    $queueName,
+                    implode('", "', $topics),
+                ));
+            }
+        }
+
+        return array_values(array_intersect($topics, $queueNames));
     }
 
     private function deriveRetryTopic(string $topic, string $subscriptionName): string

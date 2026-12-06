@@ -244,6 +244,59 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
         self::assertSame('user-1', $retriedPulsarMessage->getPartitionKey());
     }
 
+    public function testGetFromQueuesReceivesOnlyFromTheGivenTopics(): void
+    {
+        $otherTopic = $this->topic.'-other';
+        $otherProducer = $this->pulsarClient->createProducer($otherTopic, self::SUBSCRIPTION);
+
+        $receiver = $this->createReceiver(['topics' => [$this->topic, $otherTopic]]);
+
+        $message = new TestMessage('user');
+
+        $otherMessageId = $this->pulsarClient->publish(
+            $otherProducer,
+            new Envelope(new TestMessage('other')),
+            Serializer::create(),
+        );
+        $publishedMessageId = $this->publish($message);
+
+        $receivedEnvelope = $this->receive($receiver, [$this->topic]);
+        $receiver->ack($receivedEnvelope);
+
+        self::assertSame($publishedMessageId, $receivedEnvelope->last(TransportMessageIdStamp::class)?->getId());
+        self::assertEquals($message, $receivedEnvelope->getMessage());
+        $this->assertNoEnvelope($receiver, queueNames: [$this->topic]);
+
+        $receiver->close();
+
+        // the other topic's message is still there for a consumer of every topic
+        $otherEnvelope = $this->receive($this->createReceiver(['topics' => [$this->topic, $otherTopic]]));
+
+        self::assertSame($otherMessageId, $otherEnvelope->last(TransportMessageIdStamp::class)?->getId());
+    }
+
+    public function testGetFromQueuesReceivesTheRetriesOfTheGivenTopics(): void
+    {
+        $otherTopic = $this->topic.'-other';
+        $receiver = $this->createReceiver(['topics' => [$this->topic, $otherTopic]]);
+
+        $message = new TestMessage('user');
+
+        $publishedMessageId = $this->publish($message);
+        $failedEnvelope = $this->receive($receiver, [$this->topic]);
+        $receiver->sendToRetry($failedEnvelope->with(new RedeliveryStamp(1)));
+        $receiver->ack($failedEnvelope);
+        $retriedEnvelope = $this->receive($receiver, [$this->topic]);
+
+        $retriedPulsarMessage = $retriedEnvelope->last(PulsarReceivedStamp::class)?->getMessage();
+
+        self::assertNotNull($retriedPulsarMessage);
+
+        self::assertSame($this->getDerivedRetryTopic(), $retriedPulsarMessage->getTopic());
+        self::assertSame($publishedMessageId, $retriedPulsarMessage->getProperties()['original-message-id'] ?? null);
+        self::assertEquals($message, $retriedEnvelope->getMessage());
+    }
+
     public function testFindReturnsTheUnackedMessageWithTheGivenId(): void
     {
         $receiver = $this->createReceiver();
@@ -379,14 +432,15 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
     }
 
     /**
-     * Only the consumer section is set, as in a consumer-only transport.
+     * Only the consumer section is set, as in a consumer-only transport. The topic is set at the root, unless the
+     * consumer config has "topics".
      *
      * @param array<string, mixed> $consumerConfig merged into the consumer section
      */
     private function createReceiver(array $consumerConfig = []): PulsarReceiver
     {
         $options = [
-            'topic' => $this->topic,
+            ...(isset($consumerConfig['topics']) ? [] : ['topic' => $this->topic]),
             'connection' => $this->getConnectionConfig(),
             'consumer' => [
                 'subscription' => [
@@ -418,12 +472,15 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
         );
     }
 
-    private function receive(PulsarReceiver $receiver): Envelope
+    /**
+     * @param list<string>|null $queueNames receives with `getFromQueues()` when given, else with `get()`
+     */
+    private function receive(PulsarReceiver $receiver, ?array $queueNames = null): Envelope
     {
         $deadline = microtime(true) + self::RECEIVE_TIMEOUT_SECONDS;
 
         do {
-            foreach ($receiver->get() as $envelope) {
+            foreach ($this->get($receiver, $queueNames) as $envelope) {
                 return $envelope;
             }
         } while (microtime(true) < $deadline);
@@ -431,12 +488,15 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
         $this->failReceiveTimeout();
     }
 
-    private function assertNoEnvelope(PulsarReceiver $receiver, int $seconds = 3): void
+    /**
+     * @param list<string>|null $queueNames receives with `getFromQueues()` when given, else with `get()`
+     */
+    private function assertNoEnvelope(PulsarReceiver $receiver, int $seconds = 3, ?array $queueNames = null): void
     {
         $deadline = microtime(true) + $seconds;
 
         do {
-            foreach ($receiver->get() as $envelope) {
+            foreach ($this->get($receiver, $queueNames) as $envelope) {
                 self::fail(sprintf(
                     'Unexpected message %s received.',
                     var_export($envelope->last(TransportMessageIdStamp::class)?->getId(), true),
@@ -445,6 +505,16 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
         } while (microtime(true) < $deadline);
 
         $this->addToAssertionCount(1);
+    }
+
+    /**
+     * @param list<string>|null $queueNames
+     *
+     * @return iterable<Envelope>
+     */
+    private function get(PulsarReceiver $receiver, ?array $queueNames): iterable
+    {
+        return null === $queueNames ? $receiver->get() : $receiver->getFromQueues($queueNames);
     }
 
     /**

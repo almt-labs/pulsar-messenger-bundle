@@ -5,6 +5,7 @@ namespace AlmtLabs\MessengerPulsarBundle\Transport;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
 use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
+use Symfony\Component\Messenger\Transport\Receiver\QueueReceiverInterface;
 use Symfony\Component\Messenger\Transport\TransportInterface;
 
 /**
@@ -12,7 +13,11 @@ use Symfony\Component\Messenger\Transport\TransportInterface;
  * Each side connects only on the first call of one of its methods, so a transport can be used only to produce
  * or only to consume.
  */
-final class PulsarTransport implements TransportInterface, ListableReceiverInterface, MessageCountAwareInterface
+final class PulsarTransport implements
+    TransportInterface,
+    ListableReceiverInterface,
+    MessageCountAwareInterface,
+    QueueReceiverInterface
 {
     public function __construct(
         private readonly PulsarSender $sender,
@@ -34,6 +39,11 @@ final class PulsarTransport implements TransportInterface, ListableReceiverInter
     public function get(): iterable
     {
         return $this->receiver->get();
+    }
+
+    public function getFromQueues(array $queueNames): iterable
+    {
+        return $this->receiver->getFromQueues($queueNames);
     }
 
     public function ack(Envelope $envelope): void

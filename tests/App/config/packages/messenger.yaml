@@ -32,7 +32,9 @@ framework:
                         jwt_token: "%env(MESSENGER_TOKEN)%"
                     consumer:
                         name: "messenger-pulsar"
-                        topic: "persistent://almt-labs/notification/send-password-reset-email"
+                        topics:
+                            - "persistent://almt-labs/notification/send-password-reset-email"
+                            - "persistent://almt-labs/notification/dummy-message"
                         retry_producer:
                             compression_type: ZSTD
                         subscription:
