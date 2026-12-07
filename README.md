@@ -16,7 +16,7 @@ A [Symfony Messenger](https://symfony.com/doc/6.4/messenger.html) transport for
 
 ## Requirements
 
-- PHP 8.2.35 or later
+- PHP 8.2 or later
 - Symfony 6.4 (Messenger, Config, Console)
 - `ext-bcmath`: the Pulsar client encodes its protocol commands with `protobuf-php/protobuf`, which needs bcmath
   (or gmp) to encode negative integers. Without either extension, it throws `Negative integers are only supported

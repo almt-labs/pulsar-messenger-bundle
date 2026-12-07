@@ -63,7 +63,7 @@ run `make build service=app`.
 
 ### Without Docker
 
-You need PHP 8.2.35 or later with `bcmath` (and `zstd` or `zlib` to try those compression types), Composer, and
+You need PHP 8.2 or later with `bcmath` (and `zstd` or `zlib` to try those compression types), Composer, and
 optionally the [Symfony CLI](https://symfony.com/download) for the requirements and security checks.
 
 ```bash
