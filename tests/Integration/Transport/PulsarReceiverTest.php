@@ -9,6 +9,7 @@ use AlmtLabs\MessengerPulsarBundle\Transport\PulsarReceiver;
 use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\MessageKeyStamp;
 use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\PulsarReceivedStamp;
 use PHPUnit\Framework\Attributes\CoversClass;
+use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Pulsar\Producer;
 use Symfony\Component\Messenger\Envelope;
@@ -244,6 +245,46 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
         self::assertSame('user-1', $retriedPulsarMessage->getPartitionKey());
     }
 
+    public function testSendToRetryReconnectsWhenTheBrokerClosedTheIdleRetryProducerConnection(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::once())
+            ->method('warning')
+            ->with('Pulsar producer connection lost, reconnecting.');
+
+        $receiver = $this->createReceiver(['retry_producer' => ['max_reconnects' => 1]], $logger);
+
+        $this->publish(new TestMessage('first'));
+        $this->publish(new TestMessage('second'));
+
+        // both received before the idle wait: the broker closes the consumer's connection too, and the consumer
+        // methods don't reconnect
+        $firstFailedEnvelope = $this->receive($receiver);
+        $secondFailedEnvelope = $this->receive($receiver);
+
+        // creates the retry producer connection
+        $receiver->sendToRetry($firstFailedEnvelope->with(new RedeliveryStamp(1)));
+
+        // the PHP client answers the broker's pings only while it reads the socket, so the broker closes the idle
+        // connections, the retry producer's included
+        sleep(self::IDLE_SECONDS);
+
+        $secondRetriedEnvelope = $receiver->sendToRetry($secondFailedEnvelope->with(new RedeliveryStamp(1)));
+        $secondRetryMessageId = $secondRetriedEnvelope->last(TransportMessageIdStamp::class)?->getId();
+
+        self::assertNotNull($secondRetryMessageId);
+
+        // the receiver's consumer subscribed to the retry topic, so the subscription keeps the retries; its
+        // connection is closed, so a raw consumer reads them, the first retry included
+        $pulsarConsumer = $this->pulsarClient->createConsumer($this->getDerivedRetryTopic(), self::SUBSCRIPTION);
+        $receivedMessageIds = array_map(
+            static fn ($pulsarMessage): string => $pulsarMessage->getMessageId(),
+            $this->pulsarClient->receiveAll($pulsarConsumer),
+        );
+
+        self::assertContains($secondRetryMessageId, $receivedMessageIds);
+    }
+
     public function testGetFromQueuesReceivesOnlyFromTheGivenTopics(): void
     {
         $otherTopic = $this->topic.'-other';
@@ -437,8 +478,10 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
      *
      * @param array<string, mixed> $consumerConfig merged into the consumer section
      */
-    private function createReceiver(array $consumerConfig = []): PulsarReceiver
-    {
+    private function createReceiver(
+        array $consumerConfig = [],
+        LoggerInterface $logger = new NullLogger(),
+    ): PulsarReceiver {
         $options = [
             ...(isset($consumerConfig['topics']) ? [] : ['topic' => $this->topic]),
             'connection' => $this->getConnectionConfig(),
@@ -455,7 +498,7 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
         return new PulsarReceiver(
             new ConsumerFactory($this->getDsn(), $options),
             new RetryProducerFactory($this->getDsn(), $options),
-            new NullLogger(),
+            $logger,
             Serializer::create(),
         );
     }

@@ -21,6 +21,13 @@ abstract class PulsarIntegrationTestCase extends TestCase
 
     protected const DELAY_SECONDS = 5;
 
+    /**
+     * Longer than the time the broker takes to close an idle connection: it pings every `keepAliveIntervalSeconds`
+     * (5 in `docker/development/compose.yml`) and closes the connection when no answer came by the next ping, so
+     * after 5 to 10 seconds. The margin keeps the test from racing the broker's second ping.
+     */
+    protected const IDLE_SECONDS = 11;
+
     protected string $topic;
 
     protected PulsarTestClient $pulsarClient;
