@@ -324,7 +324,8 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
     }
 
     /**
-     * A scalar node that only accepts strings (and null, for an unset value). Symfony 6.4 has no `stringNode()`.
+     * A scalar node that only accepts strings (and null, for an unset value). Config's native `stringNode()` rejects
+     * null.
      */
     private static function stringNode(string $name): ScalarNodeDefinition
     {

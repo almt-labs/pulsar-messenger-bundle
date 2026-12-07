@@ -116,13 +116,23 @@ final class PulsarTestClient
     {
         $encodedEnvelope = $serializer->encode($envelope);
 
-        $body = $encodedEnvelope['body'] ?? null;
-        $headers = $encodedEnvelope['headers'] ?? [];
-        Assert::assertIsString($body);
-        Assert::assertIsArray($headers);
+        return $producer->send($encodedEnvelope['body'], [
+            MessageOptions::PROPERTIES => $encodedEnvelope['headers'] ?? [],
+        ]);
+    }
 
-        return $producer->send($body, [
-            MessageOptions::PROPERTIES => $headers,
+    /**
+     * Decodes a received message the way `PulsarReceiver` does: the payload as the body and the message properties
+     * (string key/value pairs) as the headers.
+     */
+    public function decode(Message $message, SerializerInterface $serializer): Envelope
+    {
+        /** @var array<string, string> $headers */
+        $headers = $message->getProperties();
+
+        return $serializer->decode([
+            'body' => $message->getPayload(),
+            'headers' => $headers,
         ]);
     }
 

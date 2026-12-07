@@ -20,25 +20,25 @@
         "psr/container": "^1.1|^2.0",
         "psr/event-dispatcher": "^1.0",
         "psr/log": "^1|^2|^3",
-        "symfony/config": "6.4.*",
-        "symfony/console": "6.4.*",
-        "symfony/dependency-injection": "6.4.*",
-        "symfony/event-dispatcher": "6.4.*",
-        "symfony/http-kernel": "6.4.*",
-        "symfony/messenger": "6.4.*"
+        "symfony/config": "7.4.*",
+        "symfony/console": "7.4.*",
+        "symfony/dependency-injection": "7.4.*",
+        "symfony/event-dispatcher": "7.4.*",
+        "symfony/http-kernel": "7.4.*",
+        "symfony/messenger": "7.4.*"
     },
     "require-dev": {
         "php-cs-fixer/shim": "^3.95",
         "phpstan/phpstan": "^2.3",
         "phpstan/phpstan-symfony": "^2.0",
         "phpunit/phpunit": "^11.5",
-        "symfony/dotenv": "6.4.*",
-        "symfony/framework-bundle": "6.4.*",
+        "symfony/dotenv": "7.4.*",
+        "symfony/framework-bundle": "7.4.*",
         "symfony/monolog-bundle": "^3.11",
-        "symfony/property-access": "6.4.*",
-        "symfony/runtime": "6.4.*",
-        "symfony/serializer": "6.4.*",
-        "symfony/yaml": "6.4.*"
+        "symfony/property-access": "7.4.*",
+        "symfony/runtime": "7.4.*",
+        "symfony/serializer": "7.4.*",
+        "symfony/yaml": "7.4.*"
     },
     "suggest": {
         "ext-zlib": "Required to use the ZLIB compression_type",

@@ -3,7 +3,7 @@
 The bundle is at the root of the repository: its code is in `src/`, its service definitions in `config/` and its
 tests in `tests/`.
 
-`tests/App/` holds a small Symfony 6.4 application that registers the bundle. The functional tests boot it, and
+`tests/App/` holds a small Symfony 7.4 application that registers the bundle. The functional tests boot it, and
 `bin/console` runs it, so you can try the transport by hand: it has a demo message (`SendPasswordResetEmail`), its
 handler, and the `app:publish-send-password-reset-email` command, which dispatches it. 
 

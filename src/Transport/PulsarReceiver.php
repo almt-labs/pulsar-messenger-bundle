@@ -440,10 +440,14 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
      */
     private function decode(Message $message): Envelope
     {
+        // Pulsar message properties are string key/value pairs.
+        /** @var array<string, string> $headers */
+        $headers = $message->getProperties();
+
         try {
             return $this->serializer->decode([
                 'body' => $message->getPayload(),
-                'headers' => $message->getProperties(),
+                'headers' => $headers,
             ]);
         } catch (MessageDecodingFailedException $exception) {
             $this->logger->error('Failed to decode message.', [

@@ -58,10 +58,7 @@ final class MessageBusTest extends MessengerFunctionalTestCase
         self::assertSame($sentMessageId, $pulsarMessage->getMessageId());
         self::assertSame($this->getTopic(), $pulsarMessage->getTopic());
 
-        $receivedEnvelope = $this->getSerializer()->decode([
-            'body' => $pulsarMessage->getPayload(),
-            'headers' => $pulsarMessage->getProperties(),
-        ]);
+        $receivedEnvelope = $this->pulsarClient->decode($pulsarMessage, $this->getSerializer());
 
         self::assertEquals($message, $receivedEnvelope->getMessage());
     }

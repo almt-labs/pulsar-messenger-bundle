@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/almt-labs/pulsar-messenger-bundle/actions/workflows/ci.yml/badge.svg)](https://github.com/almt-labs/pulsar-messenger-bundle/actions/workflows/ci.yml)
 
-A [Symfony Messenger](https://symfony.com/doc/6.4/messenger.html) transport for
+A [Symfony Messenger](https://symfony.com/doc/7.4/messenger.html) transport for
 [Apache Pulsar](https://pulsar.apache.org/), built on the
 [`ikilobyte/pulsar-client-php`](https://github.com/ikilobyte/pulsar-client-php) client.
 
@@ -17,7 +17,7 @@ A [Symfony Messenger](https://symfony.com/doc/6.4/messenger.html) transport for
 ## Requirements
 
 - PHP 8.2 or later
-- Symfony 6.4 (Messenger, Config, Console)
+- Symfony 7.4 (Messenger, Config, Console)
 - `ext-bcmath`: the Pulsar client encodes its protocol commands with `protobuf-php/protobuf`, which needs bcmath
   (or gmp) to encode negative integers. Without either extension, it throws `Negative integers are only supported
   with GMP or BC (64bit) intextensions.`
@@ -177,7 +177,8 @@ that fails is retried by the same worker. A name that isn't a configured topic m
 
 When a handler fails and Messenger's `retry_strategy` allows another attempt, the bundle doesn't send a negative
 acknowledgement. It keeps Messenger's default behaviour, the same as with the other transports: the failed message is
-acknowledged and a copy of it is sent again, with the delay from the retry strategy as Pulsar's delayed delivery.
+acknowledged and a copy of it is sent again, with the delay from the retry strategy (or the `retryDelay` of a
+`RecoverableMessageHandlingException`) as Pulsar's delayed delivery.
 `consumer.retry_topic_mode` chooses where the copy goes:
 
 - `derived` (the default): the bundle changes where the copy goes. It goes to a retry topic,

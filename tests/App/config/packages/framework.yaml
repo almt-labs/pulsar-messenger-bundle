@@ -1,9 +1,11 @@
 # see https://symfony.com/doc/current/reference/configuration/framework.html
 framework:
     secret: '%env(APP_SECRET)%'
-    annotations: false
     http_method_override: false
     handle_all_throwables: true
+    # the default from Symfony 8.0, set explicitly since 7.3 deprecates relying on the current one
+    property_info:
+        with_constructor_extractor: true
 
     # Enables session support. Note that the session will ONLY be started if you read or write from it.
     # Remove or comment this section to explicitly disable session support.

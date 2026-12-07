@@ -143,10 +143,7 @@ final class ConsumeMessagesCommandTest extends MessengerFunctionalTestCase
         // Use raw pulsar client to verify if the message arive in the failed topic
         $failedPulsarMessage = $this->pulsarClient->receive($failedConsumer);
 
-        $failedEnvelope = $this->getSerializer()->decode([
-            'body' => $failedPulsarMessage->getPayload(),
-            'headers' => $failedPulsarMessage->getProperties(),
-        ]);
+        $failedEnvelope = $this->pulsarClient->decode($failedPulsarMessage, $this->getSerializer());
 
         self::assertEquals($failingMessage, $failedEnvelope->getMessage());
         self::assertSame(
@@ -167,7 +164,8 @@ final class ConsumeMessagesCommandTest extends MessengerFunctionalTestCase
      */
     private function consume(int $limit, int $timeLimit, array $queues = []): void
     {
-        $commandTester = new CommandTester((new Application(self::$kernel))->find('messenger:consume'));
+        $kernel = self::$kernel ?? self::fail('The kernel is not booted.');
+        $commandTester = new CommandTester((new Application($kernel))->find('messenger:consume'));
 
         $commandTester->execute(
             [

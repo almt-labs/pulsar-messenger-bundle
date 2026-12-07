@@ -7,14 +7,14 @@ These notices apply to source code incorporated into this repository, not to eve
 ## Symfony Messenger
 
 - **Project:** Symfony Messenger
-- **Source:** https://github.com/symfony/messenger/tree/6.4
+- **Source:** https://github.com/symfony/messenger/tree/7.4
 - **License:** MIT
 - **Copyright:** Copyright (c) 2018-present Fabien Potencier
 - **Adapted file:** `src/Transport/SymfonyMessenger/EventListener/SendFailedMessageForRetryListenerDecorator.php`
 
 The adapted listener handles retry messages for the Pulsar transport while delegating other transports to Symfony's original listener.
 
-Original license: https://github.com/symfony/messenger/blob/6.4/LICENSE
+Original license: https://github.com/symfony/messenger/blob/7.4/LICENSE
 
 ## Pulsar PHP Client
 

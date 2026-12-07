@@ -3,6 +3,7 @@
 namespace AlmtLabs\MessengerPulsarBundle\Transport;
 
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Transport\CloseableTransportInterface;
 use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
 use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
 use Symfony\Component\Messenger\Transport\Receiver\QueueReceiverInterface;
@@ -15,6 +16,7 @@ use Symfony\Component\Messenger\Transport\TransportInterface;
  */
 final class PulsarTransport implements
     TransportInterface,
+    CloseableTransportInterface,
     ListableReceiverInterface,
     MessageCountAwareInterface,
     QueueReceiverInterface
