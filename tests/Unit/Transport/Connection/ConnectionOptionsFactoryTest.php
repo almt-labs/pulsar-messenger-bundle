@@ -2,7 +2,7 @@
 
 namespace AlmtLabs\MessengerPulsarBundle\Tests\Unit\Transport\Connection;
 
-use AlmtLabs\MessengerPulsarBundle\Transport\Connection\ClientOptionsConfigurator;
+use AlmtLabs\MessengerPulsarBundle\Transport\Connection\ConnectionOptionsFactory;
 use AlmtLabs\MessengerPulsarBundle\Transport\PulsarTransportConfiguration;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -14,12 +14,13 @@ use Pulsar\ProducerOptions;
 use Pulsar\TLSOptions;
 
 /**
- * The configurator receives the config processed by `PulsarTransportConfiguration`, so the tests process it too.
+ * `ConnectionOptionsFactory` receives the config processed by `PulsarTransportConfiguration`, so the tests process
+ * it too.
  *
  * @phpstan-import-type PulsarConfig from PulsarTransportConfiguration
  */
-#[CoversClass(ClientOptionsConfigurator::class)]
-final class ClientOptionsConfiguratorTest extends TestCase
+#[CoversClass(ConnectionOptionsFactory::class)]
+final class ConnectionOptionsFactoryTest extends TestCase
 {
     private const DSN = 'pulsar://localhost:6650';
     private const SSL_DSN = 'pulsar+ssl://localhost:6651';
@@ -48,7 +49,7 @@ final class ClientOptionsConfiguratorTest extends TestCase
 
         $config = self::process(['connection' => []]);
 
-        self::assertSame($options, ClientOptionsConfigurator::configure($options, self::DSN, $config));
+        self::assertSame($options, ConnectionOptionsFactory::configure($options, self::DSN, $config));
     }
 
     public function testConfigureLeavesTheOptionsUnchangedWithoutConnectionConfig(): void
@@ -56,7 +57,7 @@ final class ClientOptionsConfiguratorTest extends TestCase
         $options = new ProducerOptions();
         $expected = $options->all();
 
-        ClientOptionsConfigurator::configure($options, self::DSN);
+        ConnectionOptionsFactory::configure($options, self::DSN);
 
         self::assertSame($expected, $options->all());
     }
@@ -66,7 +67,7 @@ final class ClientOptionsConfiguratorTest extends TestCase
         $options = new ProducerOptions();
         $options->setConnectTimeout(30);
 
-        ClientOptionsConfigurator::configure($options, self::DSN, self::process(['connection' => []]));
+        ConnectionOptionsFactory::configure($options, self::DSN, self::process(['connection' => []]));
 
         self::assertSame(10, $options->offsetGet(Options::CONNECT_TIMEOUT));
         self::assertNull($options->offsetGet(Options::Authentication));
@@ -76,7 +77,7 @@ final class ClientOptionsConfiguratorTest extends TestCase
 
     public function testConfigureAppliesTheConnectionConfig(): void
     {
-        $options = ClientOptionsConfigurator::configure(new ProducerOptions(), self::DSN, self::process([
+        $options = ConnectionOptionsFactory::configure(new ProducerOptions(), self::DSN, self::process([
             'connection' => [
                 'connect_timeout' => 5,
                 'jwt_token' => 'token',
@@ -94,7 +95,7 @@ final class ClientOptionsConfiguratorTest extends TestCase
 
     public function testConfigureAppliesTheTlsDefaults(): void
     {
-        $options = ClientOptionsConfigurator::configure(new ProducerOptions(), self::SSL_DSN, self::process([
+        $options = ConnectionOptionsFactory::configure(new ProducerOptions(), self::SSL_DSN, self::process([
             'connection' => ['tls' => []],
         ]));
 
@@ -111,7 +112,7 @@ final class ClientOptionsConfiguratorTest extends TestCase
 
     public function testConfigureAppliesTheTlsConfig(): void
     {
-        $options = ClientOptionsConfigurator::configure(new ProducerOptions(), self::SSL_DSN, self::process([
+        $options = ConnectionOptionsFactory::configure(new ProducerOptions(), self::SSL_DSN, self::process([
             'connection' => [
                 'tls' => [
                     'cert' => $this->existingFile,
@@ -172,7 +173,7 @@ final class ClientOptionsConfiguratorTest extends TestCase
         $this->expectException(OptionsException::class);
         $this->expectExceptionMessage($message);
 
-        ClientOptionsConfigurator::configure(new ProducerOptions(), $dsn, $config);
+        ConnectionOptionsFactory::configure(new ProducerOptions(), $dsn, $config);
     }
 
     /**

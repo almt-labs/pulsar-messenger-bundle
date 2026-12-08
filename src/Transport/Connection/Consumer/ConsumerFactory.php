@@ -2,7 +2,7 @@
 
 namespace AlmtLabs\MessengerPulsarBundle\Transport\Connection\Consumer;
 
-use AlmtLabs\MessengerPulsarBundle\Transport\Connection\ClientOptionsConfigurator;
+use AlmtLabs\MessengerPulsarBundle\Transport\Connection\ConnectionOptionsFactory;
 use AlmtLabs\MessengerPulsarBundle\Transport\PulsarTransportConfiguration;
 use Pulsar\ConsumerOptions;
 use Pulsar\Exception\ConnectException;
@@ -61,7 +61,7 @@ class ConsumerFactory
      */
     public function createOptions(?array $queueNames = null): ConsumerOptions
     {
-        $consumerOptions = ClientOptionsConfigurator::configure(new ConsumerOptions(), $this->dsn, $this->getConfig());
+        $consumerOptions = ConnectionOptionsFactory::configure(new ConsumerOptions(), $this->dsn, $this->getConfig());
 
         if (null !== $name = $this->getName()) {
             $consumerOptions->setConsumerName($name);

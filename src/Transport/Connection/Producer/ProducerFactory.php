@@ -2,7 +2,7 @@
 
 namespace AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer;
 
-use AlmtLabs\MessengerPulsarBundle\Transport\Connection\ClientOptionsConfigurator;
+use AlmtLabs\MessengerPulsarBundle\Transport\Connection\ConnectionOptionsFactory;
 use AlmtLabs\MessengerPulsarBundle\Transport\PulsarTransportConfiguration;
 use Pulsar\Exception\ConnectException;
 use Pulsar\Exception\IOException;
@@ -114,7 +114,7 @@ class ProducerFactory
      */
     protected function buildOptions(string $topic): ProducerOptions
     {
-        $producerOptions = ClientOptionsConfigurator::configure(new ProducerOptions(), $this->dsn, $this->getConfig());
+        $producerOptions = ConnectionOptionsFactory::configure(new ProducerOptions(), $this->dsn, $this->getConfig());
 
         if (null !== $name = $this->getName()) {
             $producerOptions->setProducerName($name);

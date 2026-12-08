@@ -16,7 +16,7 @@ use Pulsar\TLSOptions;
  * @phpstan-import-type PulsarConfig from PulsarTransportConfiguration
  * @phpstan-import-type PulsarTlsConfig from PulsarTransportConfiguration
  */
-final class ClientOptionsConfigurator
+final class ConnectionOptionsFactory
 {
     /**
      * @template T of Options
