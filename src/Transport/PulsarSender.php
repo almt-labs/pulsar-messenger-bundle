@@ -2,11 +2,10 @@
 
 namespace AlmtLabs\MessengerPulsarBundle\Transport;
 
+use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\OutgoingMessage;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\ProducerConnection;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\ProducerFactory;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\ProducerReconnector;
-use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\MessageKeyStamp;
-use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\MessageSequenceIdStamp;
 use Psr\Log\LoggerInterface;
 use Pulsar\Exception\ConnectException;
 use Pulsar\Exception\IOException;
@@ -14,7 +13,6 @@ use Pulsar\Exception\OptionsException;
 use Pulsar\Exception\RuntimeException;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\TransportException;
-use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
 use Symfony\Component\Messenger\Transport\Sender\SenderInterface;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
@@ -54,19 +52,9 @@ final class PulsarSender implements SenderInterface
      */
     public function send(Envelope $envelope): Envelope
     {
-        /**
-         * @var array{body: string, headers: array<string, string>} $encoded
-         */
-        $encoded = $this->serializer->encode($envelope);
-        $messageClass = $encoded['headers']['type'];
-        $messagePayload = $encoded['body'];
+        $outgoingMessage = OutgoingMessage::fromEnvelope($envelope, $this->serializer);
 
-        $delayStamp = $envelope->last(DelayStamp::class);
-        $delaySeconds = $delayStamp?->getDelay() ? (int) ceil($delayStamp->getDelay() / 1000) : null;
-
-        $messageSequenceIdStamp = $envelope->last(MessageSequenceIdStamp::class);
-        $messageKeyStamp = $envelope->last(MessageKeyStamp::class);
-
+        // resolved first, with its own exception handling, because the try/catch below uses it in both blocks
         try {
             $topic = $this->producerFactory->getTopic();
         } catch (OptionsException $exception) {
@@ -75,19 +63,13 @@ final class PulsarSender implements SenderInterface
 
         $logContext = [
             'topic' => $topic,
-            'class' => $messageClass,
-            'payload' => $messagePayload,
+            'class' => $outgoingMessage->messageClass,
+            'payload' => $outgoingMessage->payload,
         ];
 
         try {
             $messageId = $this->producerReconnector->send(
-                fn (): string => $this->getProducerConnection()->send(
-                    payload: $messagePayload,
-                    properties: $encoded['headers'],
-                    delaySeconds: $delaySeconds,
-                    sequenceId: $messageSequenceIdStamp?->getId(),
-                    key: $messageKeyStamp?->getKey(),
-                ),
+                fn (): string => $this->getProducerConnection()->send($outgoingMessage),
                 fn () => $this->close(),
                 [
                     ...$logContext,

@@ -4,10 +4,10 @@ namespace AlmtLabs\MessengerPulsarBundle\Transport;
 
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Consumer\ConsumerConnection;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Consumer\ConsumerFactory;
+use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\OutgoingMessage;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\ProducerConnection;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\ProducerReconnector;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\RetryProducerFactory;
-use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\MessageKeyStamp;
 use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\MessageSequenceIdStamp;
 use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\PulsarReceivedStamp;
 use Psr\Log\LoggerInterface;
@@ -20,7 +20,6 @@ use Pulsar\Message;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
 use Symfony\Component\Messenger\Exception\TransportException;
-use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
 use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
@@ -116,34 +115,26 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
      */
     public function ack(Envelope $envelope): void
     {
-        $pulsarReceiverStamp = $this->findPulsarStamp($envelope);
+        $receivedMessage = $this->getReceivedMessage($envelope);
 
-        $message = $pulsarReceiverStamp->getMessage();
-
-        $messageId = $message->getMessageId();
-        $topic = $message->getTopic();
-        $messageClass = get_class($envelope->getMessage());
-        $messagePayload = $message->getPayload();
+        $logContext = [
+            'id' => $receivedMessage->getMessageId(),
+            'topic' => $receivedMessage->getTopic(),
+            'class' => get_class($envelope->getMessage()),
+            'payload' => $receivedMessage->getPayload(),
+        ];
 
         try {
-            $this->getConsumerConnection()->ack($message);
+            $this->getConsumerConnection()->ack($receivedMessage);
 
-            $this->logger->info('Message acknowledged.', [
-                'id' => $messageId,
-                'topic' => $topic,
-                'class' => $messageClass,
-                'payload' => $messagePayload,
-            ]);
+            $this->logger->info('Message acknowledged.', $logContext);
         } catch (ConnectException|IOException|OptionsException|RuntimeException  $exception) {
             $this->close();
 
             $this->logger->error(
                 'Failed to acknowledge message.',
                 [
-                    'id' => $messageId,
-                    'topic' => $topic,
-                    'class' => $messageClass,
-                    'payload' => $messagePayload,
+                    ...$logContext,
                     'exception' => $exception,
                 ]
             );
@@ -159,34 +150,26 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
      */
     public function reject(Envelope $envelope): void
     {
-        $pulsarReceiverStamp = $this->findPulsarStamp($envelope);
+        $receivedMessage = $this->getReceivedMessage($envelope);
 
-        $message = $pulsarReceiverStamp->getMessage();
-
-        $messageId = $message->getMessageId();
-        $topic = $message->getTopic();
-        $messageClass = get_class($envelope->getMessage());
-        $messagePayload = $message->getPayload();
+        $logContext = [
+            'id' => $receivedMessage->getMessageId(),
+            'topic' => $receivedMessage->getTopic(),
+            'class' => get_class($envelope->getMessage()),
+            'payload' => $receivedMessage->getPayload(),
+        ];
 
         try {
-            $this->getConsumerConnection()->ack($message);
+            $this->getConsumerConnection()->ack($receivedMessage);
 
-            $this->logger->info('Message rejected.', [
-                'id' => $messageId,
-                'topic' => $topic,
-                'class' => $messageClass,
-                'payload' => $messagePayload,
-            ]);
+            $this->logger->info('Message rejected.', $logContext);
         } catch (ConnectException|IOException|OptionsException|RuntimeException  $exception) {
             $this->close();
 
             $this->logger->error(
                 'Failed to reject message.',
                 [
-                    'id' => $messageId,
-                    'topic' => $topic,
-                    'class' => $messageClass,
-                    'payload' => $messagePayload,
+                    ...$logContext,
                     'exception' => $exception,
                 ]
             );
@@ -205,38 +188,24 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
             ->withoutAll(MessageSequenceIdStamp::class) // remove the sequence id to avoid duplicate message error
         ;
 
-        /**
-         * @var array{body: string, headers: array<string, string>} $encoded
-         */
-        $encoded = $this->serializer->encode($envelope);
-
-        $delayStamp = $envelope->last(DelayStamp::class);
-        $delaySeconds = $delayStamp?->getDelay() ? (int) ceil($delayStamp->getDelay() / 1000) : null;
-
-        $messageKeyStamp = $envelope->last(MessageKeyStamp::class);
-
         $redeliveryStamp = $envelope->last(RedeliveryStamp::class);
         $retryCount = $redeliveryStamp?->getRetryCount() ?? 0;
 
-        $pulsarReceiverStamp = $this->findPulsarStamp($envelope);
-        $message = $pulsarReceiverStamp->getMessage();
+        $receivedMessage = $this->getReceivedMessage($envelope);
 
         /**
          * @var array<string, string> $messageProperties
          */
-        $messageProperties = $message->getProperties();
+        $messageProperties = $receivedMessage->getProperties();
 
-        $properties = $encoded['headers'];
-        $properties['original-message-id']
-            = $messageProperties['original-message-id']
-            ?? $message->getMessageId();
+        $originalMessageId = $messageProperties['original-message-id'] ?? $receivedMessage->getMessageId();
 
-        $failedMessageId = $message->getMessageId();
-        $topic = $message->getTopic();
-        $messageClass = get_class($envelope->getMessage());
-        $messagePayload = $message->getPayload();
+        $outgoingMessage = OutgoingMessage::fromEnvelope($envelope, $this->serializer)
+            ->withProperty('original-message-id', $originalMessageId);
 
-        // resolved before the send, like the topic in `PulsarSender::send()`, so the catch below always has it
+        $topic = $receivedMessage->getTopic();
+
+        // resolved first, with its own exception handling, because the try/catch below uses it in both blocks
         try {
             $retryTopic = $this->consumerFactory->getRetryTopic($topic);
         } catch (OptionsException $exception) {
@@ -244,22 +213,17 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
         }
 
         $logContext = [
-            'failed_message_id' => $failedMessageId,
-            'original_message_id' => $properties['original-message-id'],
-            'class' => $messageClass,
+            'failed_message_id' => $receivedMessage->getMessageId(),
+            'original_message_id' => $originalMessageId,
+            'class' => get_class($envelope->getMessage()),
             'topic' => $topic,
             'retry_topic' => $retryTopic,
-            'payload' => $messagePayload,
+            'payload' => $receivedMessage->getPayload(),
         ];
 
         try {
             $retryMessageId = $this->producerReconnector->send(
-                fn (): string => $this->getRetryProducerConnection($retryTopic)->send(
-                    payload: $encoded['body'],
-                    properties: $properties,
-                    delaySeconds: $delaySeconds,
-                    key: $messageKeyStamp?->getKey(),
-                ),
+                fn (): string => $this->getRetryProducerConnection($retryTopic)->send($outgoingMessage),
                 fn () => $this->closeRetryProducerConnection($retryTopic),
                 [
                     'retry_count' => $retryCount,
@@ -387,16 +351,11 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
 
             $envelope = $this->createEnvelope($message);
 
-            $messageId = $message->getMessageId();
-            $topic = $message->getTopic();
-            $messageClass = get_class($envelope->getMessage());
-            $messagePayload = $message->getPayload();
-
             $this->logger->info('Message received.', [
-                'id' => $messageId,
-                'topic' => $topic,
-                'class' => $messageClass,
-                'payload' => $messagePayload,
+                'id' => $message->getMessageId(),
+                'topic' => $message->getTopic(),
+                'class' => get_class($envelope->getMessage()),
+                'payload' => $message->getPayload(),
                 ...$queuesContext,
             ]);
 
@@ -540,11 +499,15 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
     }
 
     /**
+     * The Pulsar message the envelope was received as, from its `PulsarReceivedStamp`.
+     *
      * @throws TransportException
      */
-    private function findPulsarStamp(Envelope $envelope): PulsarReceivedStamp
+    private function getReceivedMessage(Envelope $envelope): Message
     {
-        return $envelope->last(PulsarReceivedStamp::class)
+        $stamp = $envelope->last(PulsarReceivedStamp::class)
             ?? throw new TransportException('No "PulsarReceivedStamp" stamp found on the Envelope.');
+
+        return $stamp->getMessage();
     }
 }
