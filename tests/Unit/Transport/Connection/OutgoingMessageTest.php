@@ -1,8 +1,8 @@
 <?php
 
-namespace AlmtLabs\MessengerPulsarBundle\Tests\Unit\Transport\Connection\Producer;
+namespace AlmtLabs\MessengerPulsarBundle\Tests\Unit\Transport\Connection;
 
-use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\OutgoingMessage;
+use AlmtLabs\MessengerPulsarBundle\Transport\Connection\OutgoingMessage;
 use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\MessageKeyStamp;
 use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\MessageSequenceIdStamp;
 use PHPUnit\Framework\Attributes\CoversClass;

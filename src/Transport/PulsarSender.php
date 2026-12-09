@@ -2,10 +2,10 @@
 
 namespace AlmtLabs\MessengerPulsarBundle\Transport;
 
-use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\OutgoingMessage;
+use AlmtLabs\MessengerPulsarBundle\Transport\Connection\OutgoingMessage;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\ProducerConnection;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\ProducerFactory;
-use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\ProducerReconnector;
+use AlmtLabs\MessengerPulsarBundle\Transport\Connection\ProducerReconnector;
 use Psr\Log\LoggerInterface;
 use Pulsar\Exception\ConnectException;
 use Pulsar\Exception\IOException;

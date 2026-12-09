@@ -4,7 +4,7 @@ namespace AlmtLabs\MessengerPulsarBundle\Transport;
 
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Consumer\ConsumerFactory;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\ProducerFactory;
-use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\RetryProducerFactory;
+use AlmtLabs\MessengerPulsarBundle\Transport\Connection\RetryProducer\RetryProducerFactory;
 use Psr\Log\LoggerAwareInterface;
 use Psr\Log\LoggerAwareTrait;
 use Psr\Log\NullLogger;
@@ -15,9 +15,9 @@ use Symfony\Component\Messenger\Transport\TransportInterface;
 /**
  * Creates the transport for `pulsar://` and `pulsar+ssl://` DSNs. `PulsarTransportConfiguration` defines its options.
  *
- * A transport that consumes sends its failed messages to their retry topic (chosen by `consumer.retry_topic_mode`) with
- * the settings of `consumer.retry_producer`, or with the client defaults without it. The `producer` section is only for
- * sending.
+ * A transport that consumes sends its failed messages to their retry topic (chosen by `retry_producer.topic_mode`)
+ * with the settings of the `retry_producer` section, or with the client defaults without it. The `producer` section is
+ * only for sending.
  *
  * The container sets the logger with `setLogger()`. Without one, the transports don't log.
  *
@@ -28,7 +28,7 @@ final class PulsarTransportFactory implements TransportFactoryInterface, LoggerA
     use LoggerAwareTrait;
 
     /**
-     * The options are validated later, by each side, see `PulsarTransportConfiguration::process()`.
+     * The options are validated later, on the first use of a side, see `PulsarTransportConfiguration::process()`.
      *
      * @param array<mixed> $options
      */
@@ -49,16 +49,24 @@ final class PulsarTransportFactory implements TransportFactoryInterface, LoggerA
             $serializer,
         );
 
+        // shared: it owns the retry topic rule, which the consumer subscribes to and the retry sender sends to
+        $retryProducerFactory = new RetryProducerFactory($dsn, $options);
+
         $receiver = new PulsarReceiver(
-            new ConsumerFactory($dsn, $options),
-            new RetryProducerFactory($dsn, $options),
+            new ConsumerFactory($dsn, $options, $retryProducerFactory),
             $logger,
             $serializer,
         );
 
-        // The sender and the receiver are both created here, but each one reads its config section and connects
-        // only when Messenger calls one of its methods, so a transport can be used only to produce or only to consume.
-        return new PulsarTransport($sender, $receiver);
+        $retrySender = new PulsarRetrySender(
+            $retryProducerFactory,
+            $logger,
+            $serializer,
+        );
+
+        // All three are created here, but each one reads its config section and connects only when Messenger calls
+        // one of its methods, so a transport can be used only to produce or only to consume.
+        return new PulsarTransport($sender, $receiver, $retrySender);
     }
 
     /**

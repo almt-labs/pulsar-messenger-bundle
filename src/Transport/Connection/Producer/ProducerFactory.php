@@ -141,17 +141,7 @@ class ProducerFactory
      */
     protected function getConfig(): array
     {
-        return $this->config ??= PulsarTransportConfiguration::process($this->options, $this->getSide());
-    }
-
-    /**
-     * The side whose options `getConfig()` processes.
-     *
-     * @return PulsarTransportConfiguration::SIDE_*
-     */
-    protected function getSide(): string
-    {
-        return PulsarTransportConfiguration::SIDE_PRODUCER;
+        return $this->config ??= PulsarTransportConfiguration::process($this->options);
     }
 
     /**

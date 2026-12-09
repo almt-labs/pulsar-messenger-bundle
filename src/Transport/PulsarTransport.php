@@ -9,9 +9,9 @@ use Symfony\Component\Messenger\Transport\Receiver\QueueReceiverInterface;
 use Symfony\Component\Messenger\Transport\TransportInterface;
 
 /**
- * Receives the producer side (sender) and the consumer side (receiver) from `PulsarTransportFactory`.
- * Each side connects only on the first call of one of its methods, so a transport can be used only to produce
- * or only to consume.
+ * Receives the producer side (sender), the consumer side (receiver) and the sender of the consumer's retries (retry
+ * sender) from `PulsarTransportFactory`. Each one connects only on the first call of one of its methods, so a transport
+ * can be used only to produce or only to consume.
  */
 final class PulsarTransport implements
     TransportInterface,
@@ -22,6 +22,7 @@ final class PulsarTransport implements
     public function __construct(
         private readonly PulsarSender $sender,
         private readonly PulsarReceiver $receiver,
+        private readonly PulsarRetrySender $retrySender,
     ) {
     }
 
@@ -29,6 +30,7 @@ final class PulsarTransport implements
     {
         $this->sender->close();
         $this->receiver->close();
+        $this->retrySender->close();
     }
 
     public function send(Envelope $envelope): Envelope
@@ -56,11 +58,6 @@ final class PulsarTransport implements
         $this->receiver->reject($envelope);
     }
 
-    public function sendToRetry(Envelope $envelope): Envelope
-    {
-        return $this->receiver->sendToRetry($envelope);
-    }
-
     public function all(?int $limit = null): iterable
     {
         return $this->receiver->all($limit);
@@ -74,5 +71,13 @@ final class PulsarTransport implements
     public function getMessageCount(): int
     {
         return $this->receiver->getMessageCount();
+    }
+
+    /**
+     * The sender Messenger's retry listener uses for this transport (see `RetrySendersLocator`).
+     */
+    public function getRetrySender(): PulsarRetrySender
+    {
+        return $this->retrySender;
     }
 }

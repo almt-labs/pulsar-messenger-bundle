@@ -95,8 +95,8 @@ The broker suites need the `almt-labs/test` namespace with deduplication enabled
 creates. Every test uses its own topics, so the suites can run again without cleaning up the broker.
 
 - **Unit** tests one class, with the Pulsar client mocked. `tests/Unit/` mirrors `src/`.
-- **Integration** tests `PulsarSender` and `PulsarReceiver` against the broker, built directly from their factories
-  and an options array. Most transport behaviour belongs here.
+- **Integration** tests `PulsarSender`, `PulsarReceiver` and `PulsarRetrySender` against the broker, built directly
+  from their factories and an options array. Most transport behaviour belongs here.
 - **Functional** tests the transport through the test application: the message bus, `messenger:consume`, and the
   config in `tests/App/config/packages/messenger.yaml`. Keep this suite small.
 

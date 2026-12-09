@@ -1,8 +1,8 @@
 <?php
 
-namespace AlmtLabs\MessengerPulsarBundle\Tests\Unit\Transport\Connection\Producer;
+namespace AlmtLabs\MessengerPulsarBundle\Tests\Unit\Transport\Connection;
 
-use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\ProducerReconnector;
+use AlmtLabs\MessengerPulsarBundle\Transport\Connection\ProducerReconnector;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

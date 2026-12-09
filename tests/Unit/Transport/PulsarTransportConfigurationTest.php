@@ -22,8 +22,7 @@ final class PulsarTransportConfigurationTest extends TestCase
     public function testProcessFillsInTheDefaultsOfTheProducerSide(): void
     {
         $config = PulsarTransportConfiguration::process(
-            ['connection' => ['tls' => []], 'producer' => ['topic' => self::TOPIC]],
-            PulsarTransportConfiguration::SIDE_PRODUCER,
+            ['connection' => ['tls' => []], 'producer' => ['topic' => self::TOPIC]]
         );
 
         self::assertSame([
@@ -38,8 +37,7 @@ final class PulsarTransportConfigurationTest extends TestCase
     public function testProcessFillsInTheDefaultsOfTheConsumerSide(): void
     {
         $config = PulsarTransportConfiguration::process(
-            ['topic' => self::TOPIC, 'consumer' => ['subscription' => self::SUBSCRIPTION]],
-            PulsarTransportConfiguration::SIDE_CONSUMER,
+            ['topic' => self::TOPIC, 'consumer' => ['subscription' => self::SUBSCRIPTION]]
         );
 
         self::assertSame([
@@ -47,10 +45,14 @@ final class PulsarTransportConfigurationTest extends TestCase
             'consumer' => [
                 'subscription' => ['name' => 'sub', 'type' => 'Shared', 'initial_position' => 'Latest'],
                 'topics' => [],
-                'retry_topic_mode' => PulsarTransportConfiguration::RETRY_TOPIC_MODE_DERIVED,
-                'retry_producer' => ['compression_type' => 'NONE', 'max_reconnects' => 3],
                 'receive_queue_size' => 1000,
                 'reconnect_policy' => ['status' => false, 'interval' => 3, 'limit' => 5],
+            ],
+            // filled in without being set, so the consumer knows its retry topic mode
+            'retry_producer' => [
+                'topic_mode' => PulsarTransportConfiguration::RETRY_TOPIC_MODE_DERIVED,
+                'compression_type' => 'NONE',
+                'max_reconnects' => 3,
             ],
         ], $config);
     }
@@ -60,8 +62,7 @@ final class PulsarTransportConfigurationTest extends TestCase
         self::assertSame(
             ['topic' => self::TOPIC],
             PulsarTransportConfiguration::process(
-                ['topic' => self::TOPIC],
-                PulsarTransportConfiguration::SIDE_PRODUCER,
+                ['topic' => self::TOPIC]
             ),
         );
     }
@@ -71,30 +72,29 @@ final class PulsarTransportConfigurationTest extends TestCase
         $consumer = [
             'name' => 'consumer-1',
             'topics' => [self::TOPIC, 'persistent://public/default/b'],
-            'retry_topic_mode' => PulsarTransportConfiguration::RETRY_TOPIC_MODE_SAME,
-            'retry_producer' => [
-                'compression_type' => 'ZSTD',
-                'initial_subscription_name' => 's',
-                'max_reconnects' => 0,
-            ],
             'receive_queue_size' => 1,
             'subscription' => ['name' => 'sub', 'type' => 'Key_Shared', 'initial_position' => 'Earliest'],
             'reconnect_policy' => ['status' => true, 'interval' => 0, 'limit' => 0],
         ];
 
+        $retryProducer = [
+            'topic_mode' => PulsarTransportConfiguration::RETRY_TOPIC_MODE_SAME,
+            'compression_type' => 'ZSTD',
+            'initial_subscription_name' => 's',
+            'max_reconnects' => 0,
+        ];
+
         $config = PulsarTransportConfiguration::process(
-            ['consumer' => $consumer],
-            PulsarTransportConfiguration::SIDE_CONSUMER,
+            ['consumer' => $consumer, 'retry_producer' => $retryProducer]
         );
 
-        self::assertEquals(['consumer' => $consumer], $config);
+        self::assertEquals(['consumer' => $consumer, 'retry_producer' => $retryProducer], $config);
     }
 
     public function testProcessAcceptsNullForAnOptionalString(): void
     {
         $config = PulsarTransportConfiguration::process(
-            ['connection' => ['jwt_token' => null], 'producer' => ['name' => null, 'topic' => self::TOPIC]],
-            PulsarTransportConfiguration::SIDE_PRODUCER,
+            ['connection' => ['jwt_token' => null], 'producer' => ['name' => null, 'topic' => self::TOPIC]]
         );
 
         self::assertNull($config['connection']['jwt_token'] ?? null);
@@ -102,49 +102,90 @@ final class PulsarTransportConfigurationTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{PulsarTransportConfiguration::SIDE_*, array<mixed>}>
+     * @return iterable<string, array{array<mixed>, string}>
      */
-    public static function otherSideProvider(): iterable
+    public static function oneSideProvider(): iterable
     {
-        yield 'producer side' => [
-            PulsarTransportConfiguration::SIDE_PRODUCER,
-            ['producer' => ['topic' => self::TOPIC], 'consumer' => ['unknown' => true]],
+        yield 'producer only' => [['producer' => ['topic' => self::TOPIC]], 'producer'];
+        yield 'consumer only' => [
+            ['consumer' => ['topic' => self::TOPIC, 'subscription' => self::SUBSCRIPTION]],
+            'consumer',
         ];
-        yield 'consumer side' => [
-            PulsarTransportConfiguration::SIDE_CONSUMER,
+    }
+
+    /**
+     * A section that isn't set isn't validated, so a transport can be used only to send or only to consume.
+     *
+     * @param array<mixed> $options
+     */
+    #[DataProvider('oneSideProvider')]
+    public function testProcessAcceptsATransportWithOneSide(array $options, string $side): void
+    {
+        $config = PulsarTransportConfiguration::process($options);
+
+        self::assertSame([$side], array_values(array_intersect(['producer', 'consumer'], array_keys($config))));
+    }
+
+    /**
+     * @return iterable<string, array{array<mixed>, string}>
+     */
+    public static function otherSectionProvider(): iterable
+    {
+        yield 'invalid consumer section' => [
+            ['producer' => ['topic' => self::TOPIC], 'consumer' => ['unknown' => true]],
+            'Unrecognized option "unknown" under "options.consumer"',
+        ];
+        yield 'invalid producer section' => [
             [
                 'producer' => ['unknown' => true],
                 'consumer' => ['topic' => self::TOPIC, 'subscription' => self::SUBSCRIPTION],
             ],
+            'Unrecognized option "unknown" under "options.producer"',
         ];
-        // the producer's topic rule would fail (root and producer topic), but only the consumer side is processed
-        yield 'topic rule of the other side' => [
-            PulsarTransportConfiguration::SIDE_CONSUMER,
+        yield 'invalid retry_producer section' => [
+            [
+                'producer' => ['topic' => self::TOPIC],
+                'consumer' => ['topic' => self::TOPIC, 'subscription' => self::SUBSCRIPTION],
+                'retry_producer' => ['unknown' => true],
+            ],
+            'Unrecognized option "unknown" under "options.retry_producer"',
+        ];
+        // the consumer's topic is valid (at the root), but the producer's topic is set twice
+        yield 'topic rule of the producer' => [
             [
                 'topic' => self::TOPIC,
                 'producer' => ['topic' => self::TOPIC],
                 'consumer' => ['subscription' => self::SUBSCRIPTION],
             ],
+            self::PRODUCER_TOPIC_RULE,
         ];
     }
 
     /**
-     * A transport used only to send (or only to consume) must not fail because of the other side's section.
+     * The whole transport is validated, so an error in one section fails both sides.
      *
-     * @param PulsarTransportConfiguration::SIDE_* $side
-     * @param array<mixed>                         $options
+     * @param array<mixed> $options
      */
-    #[DataProvider('otherSideProvider')]
-    public function testProcessIgnoresTheSectionOfTheOtherSide(string $side, array $options): void
+    #[DataProvider('otherSectionProvider')]
+    public function testProcessValidatesEverySectionThatIsSet(array $options, string $message): void
     {
-        $config = PulsarTransportConfiguration::process($options, $side);
+        $this->expectException(OptionsException::class);
+        $this->expectExceptionMessage($message);
 
-        $otherSide = PulsarTransportConfiguration::SIDE_PRODUCER === $side
-            ? PulsarTransportConfiguration::SIDE_CONSUMER
-            : PulsarTransportConfiguration::SIDE_PRODUCER;
+        PulsarTransportConfiguration::process($options);
+    }
 
-        self::assertArrayHasKey($side, $config);
-        self::assertArrayNotHasKey($otherSide, $config);
+    /**
+     * Nothing would read it: only a transport that consumes sends retries.
+     */
+    public function testProcessRejectsARetryProducerSectionWithoutConsumerSection(): void
+    {
+        $this->expectException(OptionsException::class);
+        $this->expectExceptionMessage('The "retry_producer" section requires "consumer"');
+
+        PulsarTransportConfiguration::process(
+            ['producer' => ['topic' => self::TOPIC], 'retry_producer' => ['max_reconnects' => 0]],
+        );
     }
 
     /**
@@ -154,6 +195,9 @@ final class PulsarTransportConfigurationTest extends TestCase
     {
         $consumer = static fn (array $consumer): array => [
             'consumer' => $consumer + ['topic' => self::TOPIC, 'subscription' => self::SUBSCRIPTION],
+        ];
+        $retryProducer = static fn (array $retryProducer): array => $consumer([]) + [
+            'retry_producer' => $retryProducer,
         ];
 
         yield 'unknown root option' => [
@@ -217,8 +261,8 @@ final class PulsarTransportConfigurationTest extends TestCase
             'The value "Newest" is not allowed for path "options.consumer.subscription.initial_position"',
         ];
         yield 'invalid retry topic mode' => [
-            $consumer(['retry_topic_mode' => 'other']),
-            'The value "other" is not allowed for path "options.consumer.retry_topic_mode"',
+            $retryProducer(['topic_mode' => 'other']),
+            'The value "other" is not allowed for path "options.retry_producer.topic_mode"',
         ];
         yield 'zero receive queue size' => [
             $consumer(['receive_queue_size' => 0]),
@@ -240,21 +284,25 @@ final class PulsarTransportConfigurationTest extends TestCase
             ['consumer' => ['topics' => [5], 'subscription' => self::SUBSCRIPTION]],
             'Invalid value 5. Expected a string.',
         ];
+        yield 'retry_producer under consumer' => [
+            $consumer(['retry_producer' => []]),
+            'Unrecognized option "retry_producer" under "options.consumer"',
+        ];
         yield 'topic in retry_producer' => [
-            $consumer(['retry_producer' => ['topic' => self::TOPIC]]),
-            'Unrecognized option "topic" under "options.consumer.retry_producer"',
+            $retryProducer(['topic' => self::TOPIC]),
+            'Unrecognized option "topic" under "options.retry_producer"',
         ];
         yield 'name in retry_producer' => [
-            $consumer(['retry_producer' => ['name' => 'retry']]),
-            'Unrecognized option "name" under "options.consumer.retry_producer"',
+            $retryProducer(['name' => 'retry']),
+            'Unrecognized option "name" under "options.retry_producer"',
         ];
         yield 'invalid retry_producer compression type' => [
-            $consumer(['retry_producer' => ['compression_type' => 'LZ4']]),
-            'The value "LZ4" is not allowed for path "options.consumer.retry_producer.compression_type"',
+            $retryProducer(['compression_type' => 'LZ4']),
+            'The value "LZ4" is not allowed for path "options.retry_producer.compression_type"',
         ];
         yield 'negative retry_producer max_reconnects' => [
-            $consumer(['retry_producer' => ['max_reconnects' => -1]]),
-            'The value -1 is too small for path "options.consumer.retry_producer.max_reconnects"',
+            $retryProducer(['max_reconnects' => -1]),
+            'The value -1 is too small for path "options.retry_producer.max_reconnects"',
         ];
     }
 
@@ -262,12 +310,12 @@ final class PulsarTransportConfigurationTest extends TestCase
      * @param array<mixed> $options
      */
     #[DataProvider('invalidOptionsProvider')]
-    public function testProcessRejectsInvalidConsumerSideOptions(array $options, string $message): void
+    public function testProcessRejectsInvalidConsumerOptions(array $options, string $message): void
     {
         $this->expectException(OptionsException::class);
         $this->expectExceptionMessage($message);
 
-        PulsarTransportConfiguration::process($options, PulsarTransportConfiguration::SIDE_CONSUMER);
+        PulsarTransportConfiguration::process($options);
     }
 
     /**
@@ -309,18 +357,18 @@ final class PulsarTransportConfigurationTest extends TestCase
      * @param array<mixed> $options
      */
     #[DataProvider('invalidProducerOptionsProvider')]
-    public function testProcessRejectsInvalidProducerSideOptions(array $options, string $message): void
+    public function testProcessRejectsInvalidProducerOptions(array $options, string $message): void
     {
         $this->expectException(OptionsException::class);
         $this->expectExceptionMessage($message);
 
-        PulsarTransportConfiguration::process($options, PulsarTransportConfiguration::SIDE_PRODUCER);
+        PulsarTransportConfiguration::process($options);
     }
 
     public function testProcessKeepsTheConfigErrorAsThePreviousException(): void
     {
         try {
-            PulsarTransportConfiguration::process(['unknown' => true], PulsarTransportConfiguration::SIDE_PRODUCER);
+            PulsarTransportConfiguration::process(['unknown' => true]);
             self::fail('No exception was thrown.');
         } catch (OptionsException $exception) {
             self::assertInstanceOf(InvalidConfigurationException::class, $exception->getPrevious());

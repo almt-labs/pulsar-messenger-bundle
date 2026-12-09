@@ -1,6 +1,6 @@
 <?php
 
-namespace AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer;
+namespace AlmtLabs\MessengerPulsarBundle\Transport\Connection;
 
 use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\MessageKeyStamp;
 use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\MessageSequenceIdStamp;

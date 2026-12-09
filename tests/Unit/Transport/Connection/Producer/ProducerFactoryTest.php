@@ -97,9 +97,14 @@ final class ProducerFactoryTest extends TestCase
             ['producer' => ['topic' => 'persistent://public/default/a', 'compression_type' => 'LZ4']],
             'The value "LZ4" is not allowed for path "options.producer.compression_type"',
         ];
-        yield 'invalid consumer section, ignored' => [
-            ['topic' => 'persistent://public/default/a', 'consumer' => ['receive_queue_size' => 0]],
-            'No producer configured for Pulsar transport.',
+        // the whole transport is validated, so an error in the consumer section fails the producer too
+        yield 'invalid consumer section' => [
+            [
+                'topic' => 'persistent://public/default/a',
+                'producer' => [],
+                'consumer' => ['subscription' => ['name' => 'sub'], 'receive_queue_size' => 0],
+            ],
+            'The value 0 is too small for path "options.consumer.receive_queue_size"',
         ];
     }
 

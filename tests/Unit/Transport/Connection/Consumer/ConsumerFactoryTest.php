@@ -2,7 +2,9 @@
 
 namespace AlmtLabs\MessengerPulsarBundle\Tests\Unit\Transport\Connection\Consumer;
 
+use AlmtLabs\MessengerPulsarBundle\Tests\Unit\Transport\Connection\RetryProducer\RetryProducerFactoryTest;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Consumer\ConsumerFactory;
+use AlmtLabs\MessengerPulsarBundle\Transport\Connection\RetryProducer\RetryProducerFactory;
 use AlmtLabs\MessengerPulsarBundle\Transport\PulsarTransportConfiguration;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -17,7 +19,7 @@ final class ConsumerFactoryTest extends TestCase
     private const DSN = 'pulsar://localhost:6650';
     private const TOPIC_RULE
         = 'Set the topic in exactly one place: at the root or in "consumer" ("topic" or "topics").';
-    private const SUBSCRIPTION_NAME = 'sub';
+    private const SUBSCRIPTION_NAME = RetryProducerFactoryTest::SUBSCRIPTION_NAME;
 
     /**
      * Every value differs from its default, so a value that is ignored can't pass by matching the default.
@@ -63,67 +65,13 @@ final class ConsumerFactoryTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{string, string, string}>
-     */
-    private static function retryTopicCases(): iterable
-    {
-        yield 'plain topic' => [
-            self::SUBSCRIPTION_NAME,
-            'persistent://public/default/a',
-            'persistent://public/default/a-'.self::SUBSCRIPTION_NAME.'-retry',
-        ];
-        yield 'partitioned topic' => [
-            self::SUBSCRIPTION_NAME,
-            'persistent://public/default/a-partition-3',
-            'persistent://public/default/a-'.self::SUBSCRIPTION_NAME.'-retry',
-        ];
-        yield 'already a retry topic' => [
-            self::SUBSCRIPTION_NAME,
-            'persistent://public/default/a-'.self::SUBSCRIPTION_NAME.'-retry',
-            'persistent://public/default/a-'.self::SUBSCRIPTION_NAME.'-retry',
-        ];
-        yield 'partitioned retry topic' => [
-            self::SUBSCRIPTION_NAME,
-            'persistent://public/default/a-'.self::SUBSCRIPTION_NAME.'-retry-partition-0',
-            'persistent://public/default/a-'.self::SUBSCRIPTION_NAME.'-retry',
-        ];
-        yield 'topic ending in -retry' => [
-            self::SUBSCRIPTION_NAME,
-            'persistent://public/default/payment-retry',
-            'persistent://public/default/payment-retry-'.self::SUBSCRIPTION_NAME.'-retry',
-        ];
-    }
-
-    /**
-     * @return iterable<string, array{string, string, string, string}>
-     */
-    public static function retryTopicProvider(): iterable
-    {
-        foreach (self::retryTopicCases() as $name => [$subscriptionName, $topic]) {
-            yield "{$name} (same)" => [
-                $subscriptionName,
-                PulsarTransportConfiguration::RETRY_TOPIC_MODE_SAME,
-                $topic,
-                $topic,
-            ];
-        }
-
-        foreach (self::retryTopicCases() as $name => [$subscriptionName, $topic, $retryTopic]) {
-            yield "{$name} (derived)" => [
-                $subscriptionName,
-                PulsarTransportConfiguration::RETRY_TOPIC_MODE_DERIVED,
-                $topic,
-                $retryTopic,
-            ];
-        }
-    }
-
-    /**
      * @return iterable<string, array{string, string, string, list<string>}>
      */
     public static function topicProvider(): iterable
     {
-        foreach (self::retryTopicProvider() as $name => [$subscriptionName, $retryTopicMode, $topic, $retryTopic]) {
+        $retryTopicCases = RetryProducerFactoryTest::retryTopicProvider();
+
+        foreach ($retryTopicCases as $name => [$subscriptionName, $retryTopicMode, $topic, $retryTopic]) {
             yield $name => [
                 $subscriptionName,
                 $retryTopicMode,
@@ -142,7 +90,7 @@ final class ConsumerFactoryTest extends TestCase
         $topics = [];
         $topicsWithRetryTopics = [];
 
-        foreach (self::retryTopicCases() as [, $topic, $retryTopic]) {
+        foreach (RetryProducerFactoryTest::retryTopicCases() as [, $topic, $retryTopic]) {
             $topics[] = $topic;
             $topicsWithRetryTopics[] = $topic;
             $topicsWithRetryTopics[] = $retryTopic;
@@ -176,9 +124,9 @@ final class ConsumerFactoryTest extends TestCase
         $options = $this->createFactory([
             'topic' => $rootTopic,
             'consumer' => [
-                'retry_topic_mode' => $retryTopicMode,
                 'subscription' => ['name' => $subscriptionName],
             ],
+            'retry_producer' => ['topic_mode' => $retryTopicMode],
         ])->createOptions();
 
         self::assertSame($expected, $options->getTopics());
@@ -197,9 +145,9 @@ final class ConsumerFactoryTest extends TestCase
         $options = $this->createFactory([
             'consumer' => [
                 'topic' => $topic,
-                'retry_topic_mode' => $retryTopicMode,
                 'subscription' => ['name' => $subscriptionName],
             ],
+            'retry_producer' => ['topic_mode' => $retryTopicMode],
         ])->createOptions();
 
         self::assertSame($expected, $options->getTopics());
@@ -219,9 +167,9 @@ final class ConsumerFactoryTest extends TestCase
         $options = $this->createFactory([
             'consumer' => [
                 'topics' => $topics,
-                'retry_topic_mode' => $retryTopicMode,
                 'subscription' => ['name' => $subscriptionName],
             ],
+            'retry_producer' => ['topic_mode' => $retryTopicMode],
         ])->createOptions();
 
         self::assertSame($expected, $options->getTopics());
@@ -264,9 +212,9 @@ final class ConsumerFactoryTest extends TestCase
                     'persistent://public/default/b',
                     'persistent://public/default/c',
                 ],
-                'retry_topic_mode' => $retryTopicMode,
                 'subscription' => ['name' => self::SUBSCRIPTION_NAME],
             ],
+            'retry_producer' => ['topic_mode' => $retryTopicMode],
         ])->createOptions($queueNames);
 
         self::assertSame($expected, $options->getTopics());
@@ -311,24 +259,6 @@ final class ConsumerFactoryTest extends TestCase
         ])->createOptions($queueNames);
     }
 
-    #[DataProvider('retryTopicProvider')]
-    public function testGetRetryTopic(
-        string $subscriptionName,
-        string $retryTopicMode,
-        string $topic,
-        string $expected,
-    ): void {
-        $factory = $this->createFactory([
-            'consumer' => [
-                'topic' => 'persistent://public/default/a',
-                'retry_topic_mode' => $retryTopicMode,
-                'subscription' => ['name' => $subscriptionName],
-            ],
-        ]);
-
-        self::assertSame($expected, $factory->getRetryTopic($topic));
-    }
-
     /**
      * @return iterable<string, array{array<mixed>, string}>
      */
@@ -359,12 +289,14 @@ final class ConsumerFactoryTest extends TestCase
             ],
             'The value 0 is too small for path "options.consumer.receive_queue_size"',
         ];
-        yield 'invalid producer section, ignored' => [
+        // the whole transport is validated, so an error in the producer section fails the consumer too
+        yield 'invalid producer section' => [
             [
                 'topic' => 'persistent://public/default/a',
                 'producer' => ['compression_type' => 'LZ4'],
+                'consumer' => ['subscription' => ['name' => 'sub']],
             ],
-            'No consumer configured for Pulsar transport.',
+            'The value "LZ4" is not allowed for path "options.producer.compression_type"',
         ];
     }
 
@@ -385,6 +317,6 @@ final class ConsumerFactoryTest extends TestCase
      */
     private function createFactory(array $config): ConsumerFactory
     {
-        return new ConsumerFactory(self::DSN, $config);
+        return new ConsumerFactory(self::DSN, $config, new RetryProducerFactory(self::DSN, $config));
     }
 }

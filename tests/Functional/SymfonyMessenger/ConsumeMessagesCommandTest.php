@@ -4,9 +4,9 @@ namespace AlmtLabs\MessengerPulsarBundle\Tests\Functional\SymfonyMessenger;
 
 use AlmtLabs\MessengerPulsarBundle\DependencyInjection\Compiler\RetrySendersLocatorPass;
 use AlmtLabs\MessengerPulsarBundle\Tests\Support\Fixture\TestMessage;
+use AlmtLabs\MessengerPulsarBundle\Transport\PulsarRetrySender;
 use AlmtLabs\MessengerPulsarBundle\Transport\PulsarTransport;
-use AlmtLabs\MessengerPulsarBundle\Transport\Retry\PulsarRetrySender;
-use AlmtLabs\MessengerPulsarBundle\Transport\Retry\RetrySendersLocator;
+use AlmtLabs\MessengerPulsarBundle\Transport\RetrySendersLocator;
 use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\PulsarReceivedStamp;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Pulsar\Producer;

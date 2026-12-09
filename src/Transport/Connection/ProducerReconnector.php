@@ -1,6 +1,6 @@
 <?php
 
-namespace AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer;
+namespace AlmtLabs\MessengerPulsarBundle\Transport\Connection;
 
 use Psr\Log\LoggerInterface;
 use Pulsar\Exception\ConnectException;
@@ -12,12 +12,12 @@ use Pulsar\Exception\OptionsException;
  *
  * Same strategy as the Symfony AMQP transport: on a connection error (socket closed by the broker, EOF, broker
  * restarting...) it drops the producer connection and sends again with a new one, up to the given number of times
- * (`max_reconnects` of the `producer` or `consumer.retry_producer` section). The send callable creates the connection
+ * (`max_reconnects` of the `producer` or `retry_producer` section). The send callable creates the connection
  * lazily, so a failed first connection is reconnected too.
  *
  * A send can fail after the broker has stored the message, so sending again may publish it twice. The broker drops
  * the copy only when the message has a sequence id (`MessageSequenceIdStamp`) and deduplication is enabled. Messages
- * sent to a retry topic never have one (`PulsarReceiver::sendToRetry()` removes it), so such a copy is handled twice
+ * sent to a retry topic never have one (`PulsarRetrySender::send()` removes it), so such a copy is handled twice
  * (at-least-once).
  */
 final class ProducerReconnector

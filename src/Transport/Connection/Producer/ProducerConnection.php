@@ -2,6 +2,7 @@
 
 namespace AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer;
 
+use AlmtLabs\MessengerPulsarBundle\Transport\Connection\OutgoingMessage;
 use Psr\Log\LoggerInterface;
 use Pulsar\Exception\ConnectException;
 use Pulsar\Exception\IOException;

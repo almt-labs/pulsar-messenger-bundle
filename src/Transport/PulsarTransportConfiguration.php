@@ -15,10 +15,15 @@ use Symfony\Component\Config\Definition\Processor;
  * Defines and validates the `options` of a Pulsar transport. This tree is the authoritative schema of the options.
  *
  * Messenger hands the options to `PulsarTransportFactory` unvalidated (FrameworkBundle accepts any array there), so the
- * tree can't be part of the bundle's `configure()`. Each side processes the options instead, the first time one of its
- * methods needs them (see `process()`), so an invalid config fails inside that method like any other transport error.
+ * tree can't be part of the bundle's `configure()`. The factories process the options instead, the first time one of
+ * their methods needs them (see `process()`), so an invalid config fails inside the transport method that was called
+ * like any other transport error.
  *
- * The types below describe the processed config: a section that is set gets the defaults of its children.
+ * The whole transport is validated, whichever side asks: an error in one section fails both sides. A section that
+ * isn't set isn't validated, so a transport can still be only a producer or only a consumer.
+ *
+ * The types below describe the processed config: a section that is set gets the defaults of its children, and
+ * `retry_producer` is filled in whenever `consumer` is set, so a consumer without it still knows its retry topic mode.
  *
  * @phpstan-type PulsarProducerConfig array{
  *     name?: ?string,
@@ -28,6 +33,7 @@ use Symfony\Component\Config\Definition\Processor;
  *     max_reconnects: int,
  * }
  * @phpstan-type PulsarRetryProducerConfig array{
+ *     topic_mode: string,
  *     compression_type: string,
  *     initial_subscription_name?: ?string,
  *     max_reconnects: int,
@@ -41,8 +47,6 @@ use Symfony\Component\Config\Definition\Processor;
  *     name?: ?string,
  *     topic?: ?string,
  *     topics: list<string>,
- *     retry_topic_mode: string,
- *     retry_producer: PulsarRetryProducerConfig,
  *     receive_queue_size: int,
  *     subscription: PulsarSubscriptionConfig,
  *     reconnect_policy: array{
@@ -69,15 +73,11 @@ use Symfony\Component\Config\Definition\Processor;
  *     connection?: PulsarConnectionConfig,
  *     producer?: PulsarProducerConfig,
  *     consumer?: PulsarConsumerConfig,
+ *     retry_producer?: PulsarRetryProducerConfig,
  * }
  */
 final class PulsarTransportConfiguration implements ConfigurationInterface
 {
-    /** Processes the options of the sending side: the root options, `connection` and `producer`. */
-    public const SIDE_PRODUCER = 'producer';
-    /** Processes the options of the consuming side and its retries: the root options, `connection` and `consumer`. */
-    public const SIDE_CONSUMER = 'consumer';
-
     public const RETRY_TOPIC_MODE_SAME = 'same';
     public const RETRY_TOPIC_MODE_DERIVED = 'derived';
 
@@ -88,21 +88,21 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
     private const EXAMPLE_TOPIC = 'persistent://public/default/my-topic';
 
     /**
-     * Validates the options one side uses and fills in their defaults.
+     * Validates the options of the whole transport and fills in their defaults. Every key is checked, so an unknown key
+     * (for example a typo) fails.
      *
-     * The section of the other side is left out, so a transport used only to send (or only to consume) never fails
-     * because of the other side's section. Every other key is checked, so an unknown key (for example a typo) fails.
-     *
-     * @param array<mixed>                            $options the transport options, as Messenger passes them
-     * @param self::SIDE_PRODUCER|self::SIDE_CONSUMER $side
+     * @param array<mixed> $options the transport options, as Messenger passes them
      *
      * @return PulsarConfig
      *
      * @throws OptionsException
      */
-    public static function process(array $options, string $side): array
+    public static function process(array $options): array
     {
-        unset($options[self::SIDE_PRODUCER === $side ? self::SIDE_CONSUMER : self::SIDE_PRODUCER]);
+        // a section that is set gets its defaults: the retry topic mode is derived without "retry_producer"
+        if (isset($options['consumer'])) {
+            $options['retry_producer'] ??= [];
+        }
 
         try {
             /** @var PulsarConfig $config the tree guarantees this shape */
@@ -128,15 +128,21 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
                 ->append(self::connectionNode())
                 ->append(self::producerNode())
                 ->append(self::consumerNode())
+                ->append(self::retryProducerNode())
             ->end()
-            // `process()` removes the other side's section first, so each rule only sees the side being processed
+            // each topic rule passes when its section isn't set, so a producer-only or consumer-only transport is valid
             ->validate()
-                ->ifTrue(static fn (array $options): bool => !self::isTopicInOnePlace($options, self::SIDE_PRODUCER))
+                ->ifTrue(static fn (array $options): bool => !self::isTopicInOnePlace($options, 'producer'))
                 ->thenInvalid('Set the topic in exactly one place: at the root or in "producer".')
             ->end()
             ->validate()
-                ->ifTrue(static fn (array $options): bool => !self::isTopicInOnePlace($options, self::SIDE_CONSUMER))
+                ->ifTrue(static fn (array $options): bool => !self::isTopicInOnePlace($options, 'consumer'))
                 ->thenInvalid('Set the topic in exactly one place: at the root or in "consumer" ("topic" or "topics").')
+            ->end()
+            ->validate()
+                ->ifTrue(static fn (array $options): bool => isset($options['retry_producer'])
+                    && !isset($options['consumer']))
+                ->thenInvalid('The "retry_producer" section requires "consumer": only a consuming transport retries.')
             ->end()
         ;
 
@@ -217,16 +223,6 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
                         ->end()
                     ->end()
                 ->end()
-                ->enumNode('retry_topic_mode')
-                    ->info(sprintf(
-                        '"%s" retries on <topic>-<subscription>-retry, "%s" on the original topic.',
-                        self::RETRY_TOPIC_MODE_DERIVED,
-                        self::RETRY_TOPIC_MODE_SAME,
-                    ))
-                    ->values([self::RETRY_TOPIC_MODE_DERIVED, self::RETRY_TOPIC_MODE_SAME])
-                    ->defaultValue(self::RETRY_TOPIC_MODE_DERIVED)
-                ->end()
-                ->append(self::retryProducerNode())
                 ->integerNode('receive_queue_size')
                     ->min(1)
                     ->defaultValue(1000)
@@ -270,11 +266,20 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
 
         $children = $node
             ->info(
-                'The producers that send failed messages to their retry topic. They have no topic option, and no name '
-                .'option: the client names each one randomly, so several workers can send retries to the same topic.'
+                'The producers that send failed messages to their retry topic; requires "consumer". They have no topic '
+                .'option (see "topic_mode"), and no name option: the client names each one randomly, so several '
+                .'workers can send retries to the same topic.'
             )
-            ->addDefaultsIfNotSet()
             ->children()
+                ->enumNode('topic_mode')
+                    ->info(sprintf(
+                        '"%s" retries on <topic>-<subscription>-retry, "%s" on the original topic.',
+                        self::RETRY_TOPIC_MODE_DERIVED,
+                        self::RETRY_TOPIC_MODE_SAME,
+                    ))
+                    ->values([self::RETRY_TOPIC_MODE_DERIVED, self::RETRY_TOPIC_MODE_SAME])
+                    ->defaultValue(self::RETRY_TOPIC_MODE_DERIVED)
+                ->end()
         ;
 
         self::appendProducerSettings($children);
@@ -308,8 +313,8 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
      * Whether the topic of the given side is set in exactly one place: at the root, or in the side's section (`topic`,
      * or `topics` for the consumer). True when the section isn't set, since the side isn't configured then.
      *
-     * @param array<mixed> $options
-     * @param self::SIDE_* $side
+     * @param array<mixed>          $options
+     * @param 'producer'|'consumer' $side
      */
     private static function isTopicInOnePlace(array $options, string $side): bool
     {

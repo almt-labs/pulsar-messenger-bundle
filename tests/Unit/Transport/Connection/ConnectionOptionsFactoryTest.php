@@ -183,6 +183,6 @@ final class ConnectionOptionsFactoryTest extends TestCase
      */
     private static function process(array $options): array
     {
-        return PulsarTransportConfiguration::process($options, PulsarTransportConfiguration::SIDE_PRODUCER);
+        return PulsarTransportConfiguration::process($options);
     }
 }

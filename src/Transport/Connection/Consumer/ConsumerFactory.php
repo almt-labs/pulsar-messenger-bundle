@@ -3,6 +3,7 @@
 namespace AlmtLabs\MessengerPulsarBundle\Transport\Connection\Consumer;
 
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\ConnectionOptionsFactory;
+use AlmtLabs\MessengerPulsarBundle\Transport\Connection\RetryProducer\RetryProducerFactory;
 use AlmtLabs\MessengerPulsarBundle\Transport\PulsarTransportConfiguration;
 use Pulsar\ConsumerOptions;
 use Pulsar\Exception\ConnectException;
@@ -13,8 +14,10 @@ use Pulsar\Proto\CommandSubscribe\InitialPosition;
 use Pulsar\SubscriptionType;
 
 /**
- * Turns the transport config into the options of the Pulsar consumer, including the retry topic rules, then creates
- * the consumer and connects it to the broker. Not `final`, so tests can mock it.
+ * Turns the transport config into the options of the Pulsar consumer, then creates the consumer and connects it to the
+ * broker. It also subscribes to the retry topic of each topic, which it gets from
+ * `RetryProducerFactory::getRetryTopic()`, so it reads the topics the retries are sent to. Not `final`, so tests can
+ * mock it.
  *
  * @phpstan-import-type PulsarConfig from PulsarTransportConfiguration
  * @phpstan-import-type PulsarConsumerConfig from PulsarTransportConfiguration
@@ -33,7 +36,8 @@ class ConsumerFactory
     public function __construct(
         #[\SensitiveParameter]
         private readonly string $dsn,
-        private readonly array $options = [],
+        private readonly array $options,
+        private readonly RetryProducerFactory $retryProducerFactory,
     ) {
     }
 
@@ -67,11 +71,9 @@ class ConsumerFactory
             $consumerOptions->setConsumerName($name);
         }
 
-        $subscriptionName = $this->getSubscriptionName();
+        $consumerOptions->setTopics($this->getTopics($queueNames));
 
-        $consumerOptions->setTopics($this->getTopics($subscriptionName, $queueNames));
-
-        $consumerOptions->setSubscription($subscriptionName);
+        $consumerOptions->setSubscription($this->getSubscriptionName());
 
         $consumerOptions->setSubscriptionType($this->getSubscriptionType());
 
@@ -93,23 +95,9 @@ class ConsumerFactory
     }
 
     /**
-     * Returns the topic a failed message from the given topic is sent to for retry.
-     *
-     * @throws OptionsException
-     */
-    public function getRetryTopic(string $topic): string
-    {
-        if (!$this->isRetryTopicDerived()) {
-            return $topic;
-        }
-
-        return $this->deriveRetryTopic($topic, $this->getSubscriptionName());
-    }
-
-    /**
      * Returns the topics the consumer subscribes to: the configured ones (only those named in `$queueNames`, the
-     * `--queues` of `messenger:consume`, when given) and, when the retry topic is derived, their retry topics for the
-     * given subscription, each topic followed by its retry topic, without duplicates.
+     * `--queues` of `messenger:consume`, when given), each followed by its retry topic, without duplicates. With
+     * `retry_producer.topic_mode: same`, the retry topic is the topic itself, so only the configured topics remain.
      *
      * @param list<string>|null $queueNames
      *
@@ -117,7 +105,7 @@ class ConsumerFactory
      *
      * @throws OptionsException
      */
-    private function getTopics(string $subscriptionName, ?array $queueNames = null): array
+    private function getTopics(?array $queueNames = null): array
     {
         $topics = $this->getConfiguredTopics();
 
@@ -125,18 +113,14 @@ class ConsumerFactory
             $topics = $this->filterTopics($topics, $queueNames);
         }
 
-        if (!$this->isRetryTopicDerived()) {
-            return $topics;
-        }
-
         $topicsWithRetry = [];
 
         foreach ($topics as $topic) {
             $topicsWithRetry[] = $topic;
-            $topicsWithRetry[] = $this->deriveRetryTopic($topic, $subscriptionName);
+            $topicsWithRetry[] = $this->retryProducerFactory->getRetryTopic($topic);
         }
 
-        // a configured retry topic derives to itself
+        // a configured retry topic, or any topic with topic_mode: same, is its own retry topic
         return array_values(array_unique($topicsWithRetry));
     }
 
@@ -191,30 +175,6 @@ class ConsumerFactory
         }
 
         return array_values(array_intersect($topics, $queueNames));
-    }
-
-    private function deriveRetryTopic(string $topic, string $subscriptionName): string
-    {
-        // remove partition topic flag
-        $topic = (string) preg_replace('/-partition-\d+$/', '', $topic);
-        $suffix = sprintf('-%s-retry', $subscriptionName);
-
-        // already this subscription's retry topic: keep it, so a message failing again isn't sent to a new topic
-        if (str_ends_with($topic, $suffix)) {
-            return $topic;
-        }
-
-        return $topic.$suffix;
-    }
-
-    /**
-     * @throws OptionsException
-     */
-    private function isRetryTopicDerived(): bool
-    {
-        $retryTopicMode = $this->getConsumerConfig()['retry_topic_mode'];
-
-        return PulsarTransportConfiguration::RETRY_TOPIC_MODE_DERIVED === $retryTopicMode;
     }
 
     /**
@@ -292,9 +252,6 @@ class ConsumerFactory
      */
     private function getConfig(): array
     {
-        return $this->config ??= PulsarTransportConfiguration::process(
-            $this->options,
-            PulsarTransportConfiguration::SIDE_CONSUMER,
-        );
+        return $this->config ??= PulsarTransportConfiguration::process($this->options);
     }
 }

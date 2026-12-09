@@ -1,14 +1,13 @@
 <?php
 
-namespace AlmtLabs\MessengerPulsarBundle\Transport\Retry;
+namespace AlmtLabs\MessengerPulsarBundle\Transport;
 
-use AlmtLabs\MessengerPulsarBundle\Transport\PulsarTransport;
 use Psr\Container\ContainerInterface;
 
 /**
  * Wraps the senders locator of Symfony's `SendFailedMessageForRetryListener` (see
  * `RetrySendersLocatorPass`). The listener re-sends a failed message to the sender named like the
- * transport it was received from. For a `PulsarTransport`, this locator returns a `PulsarRetrySender`
+ * transport it was received from. For a `PulsarTransport`, this locator returns its `PulsarRetrySender`
  * instead, so the message goes to the retry topic. Every other sender is returned unchanged.
  */
 final class RetrySendersLocator implements ContainerInterface
@@ -22,7 +21,7 @@ final class RetrySendersLocator implements ContainerInterface
     {
         $sender = $this->sendersLocator->get($id);
 
-        return $sender instanceof PulsarTransport ? new PulsarRetrySender($sender) : $sender;
+        return $sender instanceof PulsarTransport ? $sender->getRetrySender() : $sender;
     }
 
     public function has(string $id): bool

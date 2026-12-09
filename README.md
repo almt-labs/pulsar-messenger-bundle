@@ -65,9 +65,12 @@ framework:
             'App\Message\PlaceOrder': orders
 ```
 
-- `producer` is required to send, and `consumer` (with `subscription.name`) to consume. Each side only reads its
-  own section, so a transport with only a `producer` section is a valid send-only transport, and the other way
-  round.
+- `producer` is required to send, and `consumer` (with `subscription.name`) to consume. A transport with only a
+  `producer` section is a valid send-only transport, and the other way round. The options are validated the first
+  time the transport is used, and every section that is set is checked, so an error in `consumer` also makes sending
+  fail.
+- `retry_producer` configures the retries of the consuming side (see [Retries](#retries)). It is optional, and it
+  requires a `consumer` section.
 - The topic can be set once at the root (`topic`), for both sides, or in `producer.topic` and
   `consumer.topic`/`consumer.topics`, but not in both places.
 
@@ -102,10 +105,10 @@ php bin/console almt-labs:pulsar:config-reference
 | `consumer.reconnect_policy.status` | `false` | Reconnect the consumer when the connection drops while it receives messages. It doesn't apply to acknowledging: a failed ack closes the connection, the worker gets a `TransportException`, and the broker delivers the message again |
 | `consumer.reconnect_policy.interval` | `3` | In seconds |
 | `consumer.reconnect_policy.limit` | `5` | |
-| `consumer.retry_topic_mode` | `derived` | See [Retries](#retries) |
-| `consumer.retry_producer.compression_type` | `NONE` | `NONE`, `ZLIB` or `ZSTD` |
-| `consumer.retry_producer.initial_subscription_name` | | Creates this subscription with the retry producer, so no retry is lost before a consumer subscribes to the retry topic |
-| `consumer.retry_producer.max_reconnects` | `3` | Reconnects when the connection is lost while sending a retry; `0` fails at once. See [Retries](#retries) |
+| `retry_producer.topic_mode` | `derived` | `derived` or `same`. See [Retries](#retries) |
+| `retry_producer.compression_type` | `NONE` | `NONE`, `ZLIB` or `ZSTD` |
+| `retry_producer.initial_subscription_name` | | Creates this subscription with the retry producer, so no retry is lost before a consumer subscribes to the retry topic |
+| `retry_producer.max_reconnects` | `3` | Reconnects when the connection is lost while sending a retry; `0` fails at once. See [Retries](#retries) |
 
 ## Sending
 
@@ -170,15 +173,15 @@ queue name is one of the transport's configured topics, written exactly as in th
 php bin/console messenger:consume orders --queues=persistent://public/default/orders-eu
 ```
 
-The worker subscribes to the named topics and, with `retry_topic_mode: derived`, to their retry topics, so a message
-that fails is retried by the same worker. A name that isn't a configured topic makes the worker fail.
+The worker subscribes to the named topics and, with `retry_producer.topic_mode: derived`, to their retry topics, so a
+message that fails is retried by the same worker. A name that isn't a configured topic makes the worker fail.
 
 ### Retries
 
 When a handler fails and Messenger's `retry_strategy` allows another attempt, the bundle doesn't send a negative
 acknowledgement. It keeps Messenger's default behaviour, the same as with the other transports: the failed message is
 acknowledged and a copy of it is sent again, with the delay from the retry strategy as Pulsar's delayed delivery.
-`consumer.retry_topic_mode` chooses where the copy goes:
+`retry_producer.topic_mode` chooses where the copy goes:
 
 - `derived` (the default): the bundle changes where the copy goes. It goes to a retry topic,
   `<topic>-<subscription>-retry`, like Pulsar's
@@ -192,10 +195,10 @@ acknowledged and a copy of it is sent again, with the delay from the retry strat
 
 Use a `Shared` subscription for retries with a delay: with the other types, Pulsar delivers the retry immediately.
 
-The retry producers use the `connection` section and the optional `consumer.retry_producer` section, not
-`producer`, so a transport that sends and consumes can configure each side separately. When the connection to the
-broker is lost, they reconnect and publish the retry again, the same way as [when sending](#sending), up to
-`consumer.retry_producer.max_reconnects` times (3 by default). They have no name option: the client gives each one
+The retry producers use the `connection` section and the optional `retry_producer` section, not `producer`, so a
+transport that sends and consumes can configure each side separately. When the connection to the broker is lost,
+they reconnect and publish the retry again, the same way as [when sending](#sending), up to
+`retry_producer.max_reconnects` times (3 by default). They have no name option: the client gives each one
 a random name, so any number of workers can send retries to the same retry topic. Pulsar allows only one connected
 producer per name and topic, and a fixed name only helps deduplication, which doesn't apply to retries.
 
@@ -217,11 +220,12 @@ framework:
                         jwt_token: "%env(MESSENGER_TOKEN)%"
                     producer: ~
                     consumer:
-                        retry_topic_mode: same
                         subscription:
                             name: "my-app"
                             type: "Exclusive"
                             initial_position: "Earliest"
+                    retry_producer:
+                        topic_mode: same
 ```
 
 Messenger sends a message that has no retries left to the failure transport, which publishes it to the failure topic
@@ -234,11 +238,11 @@ The `consumer` section is for `messenger:failed:show`, `messenger:failed:retry` 
 read the failure topic. To list the messages, the transport receives every waiting message without acknowledging it,
 so these commands are slow on a large backlog.
 
-It uses `retry_topic_mode: same` because the failure topic doesn't have the problem `derived` solves. `derived` is
-for topics that several subscriptions read, typically several applications: each subscription retries its own
-failed messages on its own retry topic, so a retry doesn't reach the other subscriptions, which already handled the
-message. The failure topic belongs to one application and has a single `Exclusive` subscription, so no other
-subscription can receive its retries.
+It uses `retry_producer.topic_mode: same` because the failure topic doesn't have the problem `derived` solves. `derived`
+is for topics that several subscriptions read, typically several applications: each subscription retries its own failed
+messages on its own retry topic, so a retry doesn't reach the other subscriptions, which already handled the message.
+The failure topic belongs to one application and has a single `Exclusive` subscription, so no other subscription can
+receive its retries.
 
 
 ## Serializer

@@ -4,11 +4,6 @@ namespace AlmtLabs\MessengerPulsarBundle\Transport;
 
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Consumer\ConsumerConnection;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Consumer\ConsumerFactory;
-use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\OutgoingMessage;
-use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\ProducerConnection;
-use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\ProducerReconnector;
-use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\RetryProducerFactory;
-use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\MessageSequenceIdStamp;
 use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\PulsarReceivedStamp;
 use Psr\Log\LoggerInterface;
 use Pulsar\Exception\ConnectException;
@@ -20,7 +15,6 @@ use Pulsar\Message;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
 use Symfony\Component\Messenger\Exception\TransportException;
-use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
 use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
 use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
@@ -31,22 +25,11 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
 {
     private ?ConsumerConnection $consumerConnection = null;
 
-    /**
-     * One per retry topic: a producer is bound to one topic, and the retry topic depends on the failed message's topic.
-     *
-     * @var array<string, ProducerConnection>
-     */
-    private array $retryProducerConnections = [];
-
-    private readonly ProducerReconnector $producerReconnector;
-
     public function __construct(
         private readonly ConsumerFactory $consumerFactory,
-        private readonly RetryProducerFactory $retryProducerFactory,
         private readonly LoggerInterface $logger,
         private readonly SerializerInterface $serializer,
     ) {
-        $this->producerReconnector = new ProducerReconnector($logger);
     }
 
     /**
@@ -56,10 +39,6 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
     {
         $this->consumerConnection?->close();
         $this->consumerConnection = null;
-
-        foreach (array_keys($this->retryProducerConnections) as $retryTopic) {
-            $this->closeRetryProducerConnection($retryTopic);
-        }
     }
 
     /**
@@ -93,7 +72,7 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
 
     /**
      * Receives some messages from the given queues only, for the `--queues` option of `messenger:consume`. A queue is
-     * one of the configured topics; with `retry_topic_mode: derived`, its retry topic is read too.
+     * one of the configured topics; with `retry_producer.topic_mode: derived`, its retry topic is read too.
      *
      * @param string[] $queueNames
      *
@@ -115,7 +94,7 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
      */
     public function ack(Envelope $envelope): void
     {
-        $receivedMessage = $this->getReceivedMessage($envelope);
+        $receivedMessage = PulsarReceivedStamp::getReceivedMessage($envelope);
 
         $logContext = [
             'id' => $receivedMessage->getMessageId(),
@@ -150,7 +129,7 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
      */
     public function reject(Envelope $envelope): void
     {
-        $receivedMessage = $this->getReceivedMessage($envelope);
+        $receivedMessage = PulsarReceivedStamp::getReceivedMessage($envelope);
 
         $logContext = [
             'id' => $receivedMessage->getMessageId(),
@@ -168,84 +147,6 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
 
             $this->logger->error(
                 'Failed to reject message.',
-                [
-                    ...$logContext,
-                    'exception' => $exception,
-                ]
-            );
-
-            throw new TransportException($exception->getMessage(), 0, $exception);
-        }
-    }
-
-    /**
-     * @throws TransportException If there is an issue communicating with the transport
-     */
-    public function sendToRetry(Envelope $envelope): Envelope
-    {
-        $envelope = $envelope
-            ->withoutAll(TransportMessageIdStamp::class)
-            ->withoutAll(MessageSequenceIdStamp::class) // remove the sequence id to avoid duplicate message error
-        ;
-
-        $redeliveryStamp = $envelope->last(RedeliveryStamp::class);
-        $retryCount = $redeliveryStamp?->getRetryCount() ?? 0;
-
-        $receivedMessage = $this->getReceivedMessage($envelope);
-
-        /**
-         * @var array<string, string> $messageProperties
-         */
-        $messageProperties = $receivedMessage->getProperties();
-
-        $originalMessageId = $messageProperties['original-message-id'] ?? $receivedMessage->getMessageId();
-
-        $outgoingMessage = OutgoingMessage::fromEnvelope($envelope, $this->serializer)
-            ->withProperty('original-message-id', $originalMessageId);
-
-        $topic = $receivedMessage->getTopic();
-
-        // resolved first, with its own exception handling, because the try/catch below uses it in both blocks
-        try {
-            $retryTopic = $this->consumerFactory->getRetryTopic($topic);
-        } catch (OptionsException $exception) {
-            throw new TransportException($exception->getMessage(), 0, $exception);
-        }
-
-        $logContext = [
-            'failed_message_id' => $receivedMessage->getMessageId(),
-            'original_message_id' => $originalMessageId,
-            'class' => get_class($envelope->getMessage()),
-            'topic' => $topic,
-            'retry_topic' => $retryTopic,
-            'payload' => $receivedMessage->getPayload(),
-        ];
-
-        try {
-            $retryMessageId = $this->producerReconnector->send(
-                fn (): string => $this->getRetryProducerConnection($retryTopic)->send($outgoingMessage),
-                fn () => $this->closeRetryProducerConnection($retryTopic),
-                [
-                    'retry_count' => $retryCount,
-                    ...$logContext,
-                ],
-                $this->retryProducerFactory->getMaxReconnects(),
-            );
-
-            $this->logger->info('Message sent to retry.', [
-                'retry_count' => $retryCount,
-                'retry_message_id' => $retryMessageId,
-                ...$logContext,
-            ]);
-
-            return $envelope->with(new TransportMessageIdStamp($retryMessageId));
-        } catch (ConnectException|IOException|OptionsException|RuntimeException  $exception) {
-            // only the failed retry topic's producer: the consumer and the other retry producers still work, and
-            // closing the consumer would redeliver its unacked messages
-            $this->closeRetryProducerConnection($retryTopic);
-
-            $this->logger->error(
-                'Failed to send message to retry.',
                 [
                     ...$logContext,
                     'exception' => $exception,
@@ -462,52 +363,5 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
         }
 
         return $this->consumerConnection;
-    }
-
-    /**
-     * Creates the retry producer connection of the given retry topic on the first retry to it, inside the try/catch of
-     * `sendToRetry()`, like `getConsumerConnection()`.
-     *
-     * @throws ConnectException
-     * @throws IOException
-     * @throws OptionsException
-     * @throws RuntimeException
-     */
-    private function getRetryProducerConnection(string $retryTopic): ProducerConnection
-    {
-        if (!isset($this->retryProducerConnections[$retryTopic])) {
-            $producer = $this->retryProducerFactory->createForTopic($retryTopic);
-
-            $this->retryProducerConnections[$retryTopic] = new ProducerConnection($this->logger, $producer);
-
-            $this->logger->debug('Retry producer connection established.', [
-                'retry_topic' => $retryTopic,
-            ]);
-        }
-
-        return $this->retryProducerConnections[$retryTopic];
-    }
-
-    /**
-     * Closes the retry producer connection of the given retry topic, if any, so the next retry to it creates a new one.
-     */
-    private function closeRetryProducerConnection(string $retryTopic): void
-    {
-        ($this->retryProducerConnections[$retryTopic] ?? null)?->close();
-
-        unset($this->retryProducerConnections[$retryTopic]);
-    }
-
-    /**
-     * The Pulsar message the envelope was received as, from its `PulsarReceivedStamp`.
-     *
-     * @throws TransportException
-     */
-    private function getReceivedMessage(Envelope $envelope): Message
-    {
-        $stamp = $envelope->last(PulsarReceivedStamp::class)
-            ?? throw new TransportException('No "PulsarReceivedStamp" stamp found on the Envelope.');
-
-        return $stamp->getMessage();
     }
 }

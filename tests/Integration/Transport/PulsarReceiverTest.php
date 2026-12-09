@@ -4,17 +4,14 @@ namespace AlmtLabs\MessengerPulsarBundle\Tests\Integration\Transport;
 
 use AlmtLabs\MessengerPulsarBundle\Tests\Support\Fixture\TestMessage;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Consumer\ConsumerFactory;
-use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\RetryProducerFactory;
+use AlmtLabs\MessengerPulsarBundle\Transport\Connection\RetryProducer\RetryProducerFactory;
 use AlmtLabs\MessengerPulsarBundle\Transport\PulsarReceiver;
-use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\MessageKeyStamp;
 use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\PulsarReceivedStamp;
 use PHPUnit\Framework\Attributes\CoversClass;
-use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Pulsar\Producer;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
-use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
 use Symfony\Component\Messenger\Transport\Serialization\Serializer;
@@ -139,150 +136,22 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
         $this->assertNoEnvelope($this->createReceiver());
     }
 
-    public function testSendToRetryWithDerivedRetryTopicDeliversTheMessageFromTheRetryTopic(): void
+    public function testGetReceivesFromTheDerivedRetryTopic(): void
     {
         $receiver = $this->createReceiver();
 
         $message = new TestMessage('user');
 
-        $publishedMessageId = $this->publish($message);
-        $failedEnvelope = $this->receive($receiver);
-        $receiver->sendToRetry($failedEnvelope->with(new RedeliveryStamp(1)));
-        $receiver->ack($failedEnvelope);
+        $retryMessageId = $this->publishToRetryTopic($message);
         $retriedEnvelope = $this->receive($receiver);
 
-        $retriedPulsarMessage = $retriedEnvelope->last(PulsarReceivedStamp::class)?->getMessage();
-
-        self::assertNotNull($retriedPulsarMessage);
-
-        self::assertSame($this->getDerivedRetryTopic(), $retriedPulsarMessage->getTopic());
-        self::assertSame($publishedMessageId, $retriedPulsarMessage->getProperties()['original-message-id'] ?? null);
-        self::assertSame(1, $retriedEnvelope->last(RedeliveryStamp::class)?->getRetryCount());
-        self::assertEquals($message, $retriedEnvelope->getMessage());
-    }
-
-    public function testMessageFailingAgainStaysOnTheSameRetryTopicAndKeepsTheOriginalMessageId(): void
-    {
-        $receiver = $this->createReceiver();
-
-        $message = new TestMessage('user');
-
-        $originalMessageId = $this->publish($message);
-        $failedEnvelope = $this->receive($receiver);
-        $receiver->sendToRetry($failedEnvelope->with(new RedeliveryStamp(1)));
-        $receiver->ack($failedEnvelope);
-        $failedAgainEnvelope = $this->receive($receiver);
-        $receiver->sendToRetry($failedAgainEnvelope->with(new RedeliveryStamp(2)));
-        $receiver->ack($failedAgainEnvelope);
-        $retriedEnvelope = $this->receive($receiver);
-
-        $retriedPulsarMessage = $retriedEnvelope->last(PulsarReceivedStamp::class)?->getMessage();
-
-        self::assertNotNull($retriedPulsarMessage);
-
-        self::assertSame($this->getDerivedRetryTopic(), $retriedPulsarMessage->getTopic());
-        self::assertSame($originalMessageId, $retriedPulsarMessage->getProperties()['original-message-id'] ?? null);
-        self::assertSame(2, $retriedEnvelope->last(RedeliveryStamp::class)?->getRetryCount());
-        self::assertEquals($message, $retriedEnvelope->getMessage());
-    }
-
-    public function testSendToRetryWithSameRetryTopicDeliversTheMessageFromTheOriginalTopic(): void
-    {
-        $receiver = $this->createReceiver(['retry_topic_mode' => 'same']);
-
-        $message = new TestMessage('user');
-
-        $this->publish($message);
-        $failedEnvelope = $this->receive($receiver);
-        $receiver->sendToRetry($failedEnvelope->with(new RedeliveryStamp(1)));
-        $receiver->ack($failedEnvelope);
-        $retriedEnvelope = $this->receive($receiver);
-
-        $retriedPulsarMessage = $retriedEnvelope->last(PulsarReceivedStamp::class)?->getMessage();
-
-        self::assertNotNull($retriedPulsarMessage);
-
-        self::assertSame($this->topic, $retriedPulsarMessage->getTopic());
-        self::assertSame(1, $retriedEnvelope->last(RedeliveryStamp::class)?->getRetryCount());
-        self::assertEquals($message, $retriedEnvelope->getMessage());
-    }
-
-    public function testSendToRetryWithDelayStampDelaysTheRetry(): void
-    {
-        $receiver = $this->createReceiver();
-
-        $this->publish(new TestMessage('user'));
-        $failedEnvelope = $this->receive($receiver);
-
-        $sentToRetryAt = microtime(true);
-        $receiver->sendToRetry($failedEnvelope->with(
-            new RedeliveryStamp(1),
-            new DelayStamp(self::DELAY_SECONDS * 1000),
-        ));
-        $receiver->ack($failedEnvelope);
-        $this->receive($receiver);
-        $elapsedSeconds = microtime(true) - $sentToRetryAt;
-
-        self::assertDelayed($elapsedSeconds);
-    }
-
-    public function testSendToRetryKeepsTheMessageKey(): void
-    {
-        $receiver = $this->createReceiver();
-
-        $this->publish(new TestMessage('user'));
-        $failedEnvelope = $this->receive($receiver);
-        $receiver->sendToRetry($failedEnvelope->with(new RedeliveryStamp(1), new MessageKeyStamp('user-1')));
-        $receiver->ack($failedEnvelope);
-        $retriedEnvelope = $this->receive($receiver);
-
-        $retriedPulsarMessage = $retriedEnvelope->last(PulsarReceivedStamp::class)?->getMessage();
-
-        self::assertNotNull($retriedPulsarMessage);
-
-        // read from the Pulsar message: the serializer also restores the stamp from the headers, so the decoded
-        // envelope would have it even if the key never reached the broker
-        self::assertSame('user-1', $retriedPulsarMessage->getPartitionKey());
-    }
-
-    public function testSendToRetryReconnectsWhenTheBrokerClosedTheIdleRetryProducerConnection(): void
-    {
-        $logger = $this->createMock(LoggerInterface::class);
-        $logger->expects(self::once())
-            ->method('warning')
-            ->with('Pulsar producer connection lost, reconnecting.');
-
-        $receiver = $this->createReceiver(['retry_producer' => ['max_reconnects' => 1]], $logger);
-
-        $this->publish(new TestMessage('first'));
-        $this->publish(new TestMessage('second'));
-
-        // both received before the idle wait: the broker closes the consumer's connection too, and the consumer
-        // methods don't reconnect
-        $firstFailedEnvelope = $this->receive($receiver);
-        $secondFailedEnvelope = $this->receive($receiver);
-
-        // creates the retry producer connection
-        $receiver->sendToRetry($firstFailedEnvelope->with(new RedeliveryStamp(1)));
-
-        // the PHP client answers the broker's pings only while it reads the socket, so the broker closes the idle
-        // connections, the retry producer's included
-        sleep(self::IDLE_SECONDS);
-
-        $secondRetriedEnvelope = $receiver->sendToRetry($secondFailedEnvelope->with(new RedeliveryStamp(1)));
-        $secondRetryMessageId = $secondRetriedEnvelope->last(TransportMessageIdStamp::class)?->getId();
-
-        self::assertNotNull($secondRetryMessageId);
-
-        // the receiver's consumer subscribed to the retry topic, so the subscription keeps the retries; its
-        // connection is closed, so a raw consumer reads them, the first retry included
-        $pulsarConsumer = $this->pulsarClient->createConsumer($this->getDerivedRetryTopic(), self::SUBSCRIPTION);
-        $receivedMessageIds = array_map(
-            static fn ($pulsarMessage): string => $pulsarMessage->getMessageId(),
-            $this->pulsarClient->receiveAll($pulsarConsumer),
+        self::assertSame($retryMessageId, $retriedEnvelope->last(TransportMessageIdStamp::class)?->getId());
+        self::assertSame(
+            $this->getDerivedRetryTopic(),
+            $retriedEnvelope->last(PulsarReceivedStamp::class)?->getMessage()->getTopic(),
         );
-
-        self::assertContains($secondRetryMessageId, $receivedMessageIds);
+        self::assertSame(1, $retriedEnvelope->last(RedeliveryStamp::class)?->getRetryCount());
+        self::assertEquals($message, $retriedEnvelope->getMessage());
     }
 
     public function testGetFromQueuesReceivesOnlyFromTheGivenTopics(): void
@@ -323,18 +192,10 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
 
         $message = new TestMessage('user');
 
-        $publishedMessageId = $this->publish($message);
-        $failedEnvelope = $this->receive($receiver, [$this->topic]);
-        $receiver->sendToRetry($failedEnvelope->with(new RedeliveryStamp(1)));
-        $receiver->ack($failedEnvelope);
+        $retryMessageId = $this->publishToRetryTopic($message);
         $retriedEnvelope = $this->receive($receiver, [$this->topic]);
 
-        $retriedPulsarMessage = $retriedEnvelope->last(PulsarReceivedStamp::class)?->getMessage();
-
-        self::assertNotNull($retriedPulsarMessage);
-
-        self::assertSame($this->getDerivedRetryTopic(), $retriedPulsarMessage->getTopic());
-        self::assertSame($publishedMessageId, $retriedPulsarMessage->getProperties()['original-message-id'] ?? null);
+        self::assertSame($retryMessageId, $retriedEnvelope->last(TransportMessageIdStamp::class)?->getId());
         self::assertEquals($message, $retriedEnvelope->getMessage());
     }
 
@@ -478,10 +339,8 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
      *
      * @param array<string, mixed> $consumerConfig merged into the consumer section
      */
-    private function createReceiver(
-        array $consumerConfig = [],
-        LoggerInterface $logger = new NullLogger(),
-    ): PulsarReceiver {
+    private function createReceiver(array $consumerConfig = []): PulsarReceiver
+    {
         $options = [
             ...(isset($consumerConfig['topics']) ? [] : ['topic' => $this->topic]),
             'connection' => $this->getConnectionConfig(),
@@ -496,9 +355,8 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
         ];
 
         return new PulsarReceiver(
-            new ConsumerFactory($this->getDsn(), $options),
-            new RetryProducerFactory($this->getDsn(), $options),
-            $logger,
+            new ConsumerFactory($this->getDsn(), $options, new RetryProducerFactory($this->getDsn(), $options)),
+            new NullLogger(),
             Serializer::create(),
         );
     }
@@ -511,6 +369,20 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
         return $this->pulsarClient->publish(
             $this->pulsarProducer,
             new Envelope($message),
+            Serializer::create(),
+        );
+    }
+
+    /**
+     * Publishes with the raw client to the derived retry topic, as `PulsarRetrySender` does after a first failure.
+     */
+    private function publishToRetryTopic(TestMessage $message): string
+    {
+        $retryProducer = $this->pulsarClient->createProducer($this->getDerivedRetryTopic(), self::SUBSCRIPTION);
+
+        return $this->pulsarClient->publish(
+            $retryProducer,
+            new Envelope($message, [new RedeliveryStamp(1)]),
             Serializer::create(),
         );
     }
