@@ -1,6 +1,6 @@
 <?php
 
-namespace AlmtLabs\MessengerPulsarBundle\Transport\SymfonyMessenger\Retry;
+namespace AlmtLabs\MessengerPulsarBundle\Transport\Retry;
 
 use AlmtLabs\MessengerPulsarBundle\Transport\PulsarTransport;
 use Psr\Container\ContainerInterface;

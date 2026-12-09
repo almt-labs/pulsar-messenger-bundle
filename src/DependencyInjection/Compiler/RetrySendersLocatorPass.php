@@ -2,7 +2,7 @@
 
 namespace AlmtLabs\MessengerPulsarBundle\DependencyInjection\Compiler;
 
-use AlmtLabs\MessengerPulsarBundle\Transport\SymfonyMessenger\Retry\RetrySendersLocator;
+use AlmtLabs\MessengerPulsarBundle\Transport\Retry\RetrySendersLocator;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
