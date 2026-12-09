@@ -1,20 +1,8 @@
 # Third-Party Notices
 
-This project, `almt-labs/pulsar-messenger-bundle`, incorporates modified source code from the projects listed below. The original authors retain copyright in their respective contributions.
+This project, `almt-labs/pulsar-messenger-bundle`, incorporates modified source code from the project listed below. The original authors retain copyright in their respective contributions.
 
 These notices apply to source code incorporated into this repository, not to every Composer dependency installed separately.
-
-## Symfony Messenger
-
-- **Project:** Symfony Messenger
-- **Source:** https://github.com/symfony/messenger/tree/6.4
-- **License:** MIT
-- **Copyright:** Copyright (c) 2018-present Fabien Potencier
-- **Adapted file:** `src/Transport/SymfonyMessenger/EventListener/SendFailedMessageForRetryListenerDecorator.php`
-
-The adapted listener handles retry messages for the Pulsar transport while delegating other transports to Symfony's original listener.
-
-Original license: https://github.com/symfony/messenger/blob/6.4/LICENSE
 
 ## Pulsar PHP Client
 

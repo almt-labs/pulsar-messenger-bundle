@@ -2,10 +2,12 @@
 
 namespace AlmtLabs\MessengerPulsarBundle\Tests\Functional\SymfonyMessenger;
 
+use AlmtLabs\MessengerPulsarBundle\DependencyInjection\Compiler\RetrySendersLocatorPass;
 use AlmtLabs\MessengerPulsarBundle\Tests\Support\Fixture\TestMessage;
 use AlmtLabs\MessengerPulsarBundle\Transport\PulsarTransport;
 use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\PulsarReceivedStamp;
-use AlmtLabs\MessengerPulsarBundle\Transport\SymfonyMessenger\EventListener\SendFailedMessageForRetryListenerDecorator;
+use AlmtLabs\MessengerPulsarBundle\Transport\SymfonyMessenger\Retry\PulsarRetrySender;
+use AlmtLabs\MessengerPulsarBundle\Transport\SymfonyMessenger\Retry\RetrySendersLocator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Pulsar\Producer;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
@@ -20,12 +22,15 @@ use Symfony\Component\Messenger\Stamp\SentToFailureTransportStamp;
 
 /**
  * Publishes with the raw client (encoded by the configured serializer) and runs `messenger:consume` on the `consumer`
- * transport in the test's process, so the message goes through the worker, the handler, the retry listener decorator
- * and the failure transport as it would in production. The worker's events tell the test what was received, handled
- * and retried, and the raw client reads what reached the failure transport's topic.
+ * transport in the test's process, so the message goes through the worker, the handler, Messenger's retry listener
+ * (which sends Pulsar retries through the bundle's `RetrySendersLocator`) and the failure transport as it would in
+ * production. The worker's events tell the test what was received, handled and retried, and the raw client reads
+ * what reached the failure transport's topic.
  */
 #[CoversClass(PulsarTransport::class)]
-#[CoversClass(SendFailedMessageForRetryListenerDecorator::class)]
+#[CoversClass(RetrySendersLocatorPass::class)]
+#[CoversClass(RetrySendersLocator::class)]
+#[CoversClass(PulsarRetrySender::class)]
 final class ConsumeMessagesCommandTest extends MessengerFunctionalTestCase
 {
     private const RECEIVER = 'consumer';

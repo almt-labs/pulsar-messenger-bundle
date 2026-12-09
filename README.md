@@ -272,5 +272,5 @@ Docker, run the tests against a local Pulsar broker, and try the transport in th
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The bundle includes adapted code from Symfony Messenger and from the Pulsar PHP client:
-see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+MIT, see [LICENSE](LICENSE). The bundle includes adapted code from the Pulsar PHP client: see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
