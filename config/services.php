@@ -2,7 +2,7 @@
 
 namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 
-use AlmtLabs\MessengerPulsarBundle\Command\ConfigReferenceCommand;
+use AlmtLabs\MessengerPulsarBundle\Command\ConfigDumpReferenceCommand;
 use AlmtLabs\MessengerPulsarBundle\Transport\PulsarTransportFactory;
 
 return static function (ContainerConfigurator $container): void {
@@ -14,8 +14,8 @@ return static function (ContainerConfigurator $container): void {
             // Logs on Messenger's own channel, next to the worker's logs.
             ->tag('monolog.logger', ['channel' => 'messenger'])
 
-        // Prints the reference of the transport options (bin/console almt-labs:pulsar:config-reference).
-        ->set('almt_labs.messenger_pulsar.config_reference_command', ConfigReferenceCommand::class)
+        // Prints the reference of the transport options (bin/console almt-labs:pulsar:config:dump-reference).
+        ->set('almt_labs.messenger_pulsar.config_dump_reference_command', ConfigDumpReferenceCommand::class)
             ->tag('console.command')
     ;
 };

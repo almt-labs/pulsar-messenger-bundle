@@ -16,16 +16,16 @@ use Symfony\Component\Console\Output\OutputInterface;
  * `framework.messenger.transports.<name>.options`, so they need a command of their own.
  */
 #[AsCommand(
-    name: 'almt-labs:pulsar:config-reference',
-    description: 'Dumps the reference of the Pulsar transport options',
+    name: 'almt-labs:pulsar:config:dump-reference',
+    description: 'Dump the default configuration for a Pulsar transport',
 )]
-final class ConfigReferenceCommand extends Command
+final class ConfigDumpReferenceCommand extends Command
 {
     protected function configure(): void
     {
         $this->setHelp(<<<'HELP'
-            The <info>%command.name%</info> command dumps the options a Pulsar transport accepts, with their
-            defaults, allowed values and examples:
+            The <info>%command.name%</info> command dumps the default configuration for a Pulsar
+            transport: its options, with their defaults, allowed values and examples:
 
               <info>php %command.full_name%</info>
 

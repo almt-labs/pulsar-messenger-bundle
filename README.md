@@ -80,7 +80,7 @@ The options are validated: an unknown key, a wrong type or a value outside the a
 that names the option. To print every option with its default value and description:
 
 ```bash
-php bin/console almt-labs:pulsar:config-reference
+php bin/console almt-labs:pulsar:config:dump-reference
 ```
 
 | Option | Default | Description |
