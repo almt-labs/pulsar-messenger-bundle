@@ -2,15 +2,11 @@
 
 namespace AlmtLabs\MessengerPulsarBundle\Transport\Connection\Consumer;
 
-use Pulsar\Client;
-use Pulsar\ConsumerOptions;
-use Pulsar\Exception\ConnectException;
+use Pulsar\Consumer as PulsarConsumer;
 use Pulsar\Exception\IOException;
 use Pulsar\Exception\MessageNotFound;
-use Pulsar\Exception\OptionsException;
 use Pulsar\Exception\RuntimeException;
 use Pulsar\Message;
-use Pulsar\PartitionConsumer;
 use Pulsar\Proto\CommandMessage;
 use Pulsar\Util\Packer;
 
@@ -22,71 +18,24 @@ use Pulsar\Util\Packer;
  * This version implements the strategy referred to in the Pulsar documentation as
  * [Retry Letter Topic](https://pulsar.apache.org/docs/next/concepts-messaging/#retry-letter-topic).
  *
- * Changes from the original implementation:
- *   - The `nack` method was removed. Messages are no longer queued in
- *     `$nackMessageQueue` until `$nackRedeliveryDelay` has elapsed.
- *   - The `executeInternalNack` method was removed. Therefore, the client no longer sends
- *     `REDELIVER_UNACKNOWLEDGED_MESSAGES` commands for messages stored in `$nackMessageQueue`.
- *   - The `receive` method waits for incoming messages for up to three seconds instead of
- *     deriving the timeout from `$nackRedeliveryDelay`.
- *   - The `getWaitSeconds` method was removed because the wait timeout is no longer based
- *     on pending negative acknowledgements.
+ * It extends the original consumer and overrides only what has to change:
+ *   - `receive` is copied from the original, with two changes: it no longer calls
+ *     `executeInternalNack`, so the client never sends `REDELIVER_UNACKNOWLEDGED_MESSAGES`
+ *     commands, and it waits for incoming messages for up to three seconds instead of
+ *     deriving the timeout from `$nackRedeliveryDelay` (`getWaitSeconds`).
+ *   - `nack` throws: failed messages are published to a retry topic instead. The inherited
+ *     `nack` would queue the message in `$nackMessageQueue`, which `receive` no longer reads.
+ *   - `$messageQueue` is redeclared only to give it a precise type for static analysis.
+ *
+ * `connect` still creates the inherited `$nackMessageQueue`, and `getWaitSeconds` is still
+ * inherited; neither is used.
  */
-class Consumer extends Client
+class Consumer extends PulsarConsumer
 {
     /**
      * @var \SplQueue<Message>
      */
     protected $messageQueue;
-
-    /**
-     * @var ConsumerOptions
-     */
-    protected $options;
-
-    /**
-     * @var array<PartitionConsumer>
-     */
-    protected $consumers = [];
-
-    /**
-     * @throws ConnectException
-     * @throws IOException
-     * @throws OptionsException
-     * @throws RuntimeException
-     */
-    public function __construct(string $url, ConsumerOptions $options)
-    {
-        parent::__construct($url, $options);
-    }
-
-    /**
-     * @throws ConnectException
-     * @throws IOException
-     * @throws OptionsException
-     * @throws RuntimeException
-     */
-    public function connect(): void
-    {
-        $this->messageQueue = new \SplQueue();
-
-        parent::initialization();
-
-        /**
-         * @var list<string> $topics
-         */
-        $topics = $this->topicManage->all();
-
-        // Send Subscribe Command
-        foreach ($topics as $id => $topic) {
-            $this->consumers[$id] = new PartitionConsumer(
-                $id,
-                $topic,
-                $this->topicManage->getConnection($topic),
-                $this->options
-            );
-        }
-    }
 
     /**
      * @throws IOException
@@ -167,102 +116,12 @@ class Consumer extends Client
     }
 
     /**
-     * @return array<Message>
-     *
-     * @throws IOException
-     * @throws MessageNotFound
-     * @throws RuntimeException
+     * @throws \LogicException always: failed messages are published to a retry topic instead
      */
-    public function batchReceive(bool $loop = true): array
+    public function nack(Message $message): never
     {
-        $messages = [$this->receive($loop)];
-        while (!$this->messageQueue->isEmpty()) {
-            $messages[] = $this->messageQueue->dequeue();
-        }
-
-        return $messages;
-    }
-
-    /**
-     * @throws \Exception
-     */
-    public function ack(Message $message): void
-    {
-        if (!$message->canAck()) {
-            return;
-        }
-
-        // send CommandAck
-        $this->getPartitionConsumer($message->getConsumerID())->ack($message);
-    }
-
-    /**
-     * @throws IOException
-     */
-    public function close()
-    {
-        // Send Close Command
-        foreach ($this->consumers as $consumer) {
-            $consumer->close();
-        }
-
-        // Close tcp connection
-        parent::close();
-    }
-
-    /**
-     * @param array{status: bool, interval: int, limit: int} $policy
-     *
-     * @throws IOException
-     */
-    protected function reconnect(array $policy): bool
-    {
-        ++$this->reconnect;
-        echo sprintf(
-            "consumer reconnect[%d] %s %s\n",
-            $this->reconnect,
-            $this->url,
-            date('Y-m-d H:i:s')
+        throw new \LogicException(
+            'Negative acknowledgement is not supported: failed messages are published to a retry topic.',
         );
-
-        try {
-            // clear status
-            $this->connections = [];
-            $this->consumers = [];
-
-            // connect
-            $this->fetchPartitionTopicMetadata();
-            $this->connect();
-        } catch (\Throwable $e) {
-            if ($policy['limit'] >= 1 && $this->reconnect >= $policy['limit']) {
-                throw new IOException('Reconnection Fail');
-            }
-
-            // Preventing memory overflows
-            $interval = $policy['interval'] > 0 ? $policy['interval'] : 5;
-            sleep($interval);
-
-            return $this->reconnect($policy);
-        }
-
-        echo sprintf("reconnect %s success %s\n", $this->url, date('Y-m-d H:i:s'));
-        $this->reconnect = 0;
-
-        return true;
-    }
-
-    /**
-     * @throws \Exception
-     */
-    protected function flow(): void
-    {
-        foreach ($this->consumers as $consumer) {
-            $consumer->flow();
-        }
-    }
-
-    protected function getPartitionConsumer(int $consumerID): PartitionConsumer
-    {
-        return $this->consumers[$consumerID];
     }
 }

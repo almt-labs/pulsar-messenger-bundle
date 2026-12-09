@@ -130,7 +130,9 @@ Code style:
 
 - Lines are at most 120 characters (`.editorconfig`).
 - `src/Transport/Connection/Consumer/Consumer.php` is a fork of the client library's
-  consumer. Keep it as close to upstream as possible, and update the list of changes in its docblock when you edit it.
+  consumer: it extends it and overrides only `receive()` and `nack()`. Keep it as close to upstream as possible,
+  update the list of changes in its docblock when you edit it, and compare upstream's `receive()` with the override
+  when you update the client library.
 
 ## Debugging with Xdebug
 

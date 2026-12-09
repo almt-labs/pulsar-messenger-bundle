@@ -23,6 +23,6 @@ Original license: https://github.com/symfony/messenger/blob/6.4/LICENSE
 - **License:** MIT
 - **Adapted file:** `src/Transport/Connection/Consumer/Consumer.php`
 
-The adapted consumer changes retry handling to publish messages to a retry topic instead of using negative-acknowledgement redelivery.
+The adapted consumer extends the original one and overrides its `receive()` method (copied and modified) and its `nack()` method, so that retries are published to a retry topic instead of using negative-acknowledgement redelivery.
 
 Original license: https://github.com/ikilobyte/pulsar-client-php/blob/master/LICENSE
