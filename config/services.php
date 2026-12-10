@@ -14,7 +14,7 @@ return static function (ContainerConfigurator $container): void {
             ->call('setLogger', [service('logger')->ignoreOnInvalid()])
             ->tag('messenger.transport_factory')
             // Logs on Messenger's own channel, next to the worker's logs.
-            ->tag('monolog.logger', ['channel' => 'messenger'])
+            ->tag('monolog.logger', ['channel' => 'pulsar'])
 
         // Waits for the last acknowledgements of a worker that stops, then closes its Pulsar transports.
         ->set('almt_labs.messenger_pulsar.close_transports_listener', CloseTransportsOnWorkerStoppedListener::class)
