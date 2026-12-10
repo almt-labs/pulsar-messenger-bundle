@@ -39,7 +39,6 @@ use Symfony\Component\Config\Definition\Processor;
  * }
  * @phpstan-type PulsarRetryProducerConfig array{
  *     compression_type: string,
- *     initial_subscription_name?: ?string,
  *     send_reconnect: PulsarReconnectConfig,
  * }
  * @phpstan-type PulsarRetryConfig array{
@@ -124,10 +123,9 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
 
         $treeBuilder->getRootNode()
             ->children()
-                ->append(self::stringNode('topic')
+                ->append(self::nonEmptyStringNode('topic')
                     ->info('The topic of both sides. Set it here or in "producer"/"consumer", not in both.')
                     ->example(self::EXAMPLE_TOPIC)
-                    ->cannotBeEmpty()
                 )
                 ->append(self::connectionNode())
                 ->append(self::producerNode())
@@ -162,17 +160,17 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
                     ->min(1)
                     ->defaultValue(10)
                 ->end()
-                ->append(self::stringNode('jwt_token')->info('JWT used to authenticate.'))
-                ->append(self::stringNode('proxy_url')
+                ->append(self::nonEmptyStringNode('jwt_token')->info('JWT used to authenticate.'))
+                ->append(self::nonEmptyStringNode('proxy_url')
                     ->info('The proxy to reach the topic\'s broker through. The DSN\'s host is still contacted first.')
                     ->example('pulsar://proxy:6650')
                 )
                 ->arrayNode('tls')
                     ->info('Requires a pulsar+ssl:// DSN. The files must exist.')
                     ->children()
-                        ->append(self::stringNode('cert')->info('Path to the client certificate.'))
-                        ->append(self::stringNode('key')->info('Path to the client private key.'))
-                        ->append(self::stringNode('cacert')->info('Path to the trusted CA certificates.'))
+                        ->append(self::nonEmptyStringNode('cert')->info('Path to the client certificate.'))
+                        ->append(self::nonEmptyStringNode('key')->info('Path to the client private key.'))
+                        ->append(self::nonEmptyStringNode('cacert')->info('Path to the trusted CA certificates.'))
                         ->booleanNode('verify_peer')
                             ->info('Check that a trusted CA issued the broker\'s certificate.')
                             ->defaultTrue()
@@ -196,17 +194,19 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
         $children = $node
             ->info('Optional when the topic is set at the root: without it, messages are sent with the defaults.')
             ->children()
-                ->append(self::stringNode('name')
+                ->append(self::nonEmptyStringNode('name')
                     ->info(
                         'Identifies the producer in the broker\'s stats. Only one connected producer per topic can use '
                         .'a name, so leave it unset (random) when several processes send. Required to deduplicate '
                         .'messages.'
                     )
                 )
-                ->append(self::stringNode('topic')
+                ->append(self::nonEmptyStringNode('topic')
                     ->info('Set it here or at the root, not in both.')
                     ->example(self::EXAMPLE_TOPIC)
-                    ->cannotBeEmpty()
+                )
+                ->append(self::nonEmptyStringNode('initial_subscription_name')
+                    ->info('Creates this subscription with the producer, so no message is lost before a consumer.')
                 )
         ;
 
@@ -222,16 +222,15 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
         $node
             ->info('Required to consume.')
             ->children()
-                ->append(self::stringNode('name')
+                ->append(self::nonEmptyStringNode('name')
                     ->info(
                         'Identifies the consumer in the broker\'s stats. Several workers can use the same name. '
                         .'Unset, it is random.'
                     )
                 )
-                ->append(self::stringNode('topic')
+                ->append(self::nonEmptyStringNode('topic')
                     ->info('To read a single topic. Set here, in "topics", or "topic" at the root: only one of them.')
                     ->example(self::EXAMPLE_TOPIC)
-                    ->cannotBeEmpty()
                 )
                 ->arrayNode('topics')
                     ->info('To read several topics. Set here, in "topic", or "topic" at the root: only one of them.')
@@ -256,7 +255,7 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
                 ->arrayNode('subscription')
                     ->isRequired()
                     ->children()
-                        ->append(self::stringNode('name')
+                        ->append(self::nonEmptyStringNode('name')
                             ->info(
                                 'The name of the group of workers that reads the topic. Workers of the same group '
                                 .'share the messages, and each group gets its own copy of every message.'
@@ -362,9 +361,6 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
                 ->values(self::COMPRESSION_TYPES)
                 ->defaultValue('NONE')
             ->end()
-            ->append(self::stringNode('initial_subscription_name')
-                ->info('Creates this subscription with the producer, so no message is lost before a consumer.')
-            )
             ->append(self::reconnectNode(
                 'send_reconnect',
                 'Reconnects and sends again when the connection is lost while sending.',
@@ -426,9 +422,10 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
     }
 
     /**
-     * A scalar node that only accepts strings (and null, for an unset value). Symfony 6.4 has no `stringNode()`.
+     * A scalar node that only accepts strings that aren't empty or blank, and null for an unset value (which
+     * `cannotBeEmpty()` rejects). Symfony 6.4 has no `stringNode()`.
      */
-    private static function stringNode(string $name): ScalarNodeDefinition
+    private static function nonEmptyStringNode(string $name): ScalarNodeDefinition
     {
         $node = new ScalarNodeDefinition($name);
 
@@ -436,6 +433,10 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
             ->validate()
                 ->ifTrue(static fn (mixed $value): bool => null !== $value && !is_string($value))
                 ->thenInvalid('Invalid value %s. Expected a string.')
+            ->end()
+            ->validate()
+                ->ifTrue(static fn (mixed $value): bool => is_string($value) && '' === trim($value))
+                ->thenInvalid('It cannot be an empty string. Leave it unset instead.')
             ->end()
         ;
 

@@ -94,7 +94,6 @@ final class PulsarTransportConfigurationTest extends TestCase
                 'topic_mode' => PulsarTransportConfiguration::RETRY_TOPIC_MODE_SAME,
                 'producer' => [
                     'compression_type' => 'ZSTD',
-                    'initial_subscription_name' => 's',
                     'send_reconnect' => ['max_attempts' => 0, 'interval' => 5],
                 ],
             ],
@@ -107,12 +106,16 @@ final class PulsarTransportConfigurationTest extends TestCase
 
     public function testProcessAcceptsNullForAnOptionalString(): void
     {
-        $config = PulsarTransportConfiguration::process(
-            ['connection' => ['jwt_token' => null], 'producer' => ['name' => null, 'topic' => self::TOPIC]]
-        );
+        $config = PulsarTransportConfiguration::process([
+            'topic' => null,
+            'connection' => ['jwt_token' => null],
+            'producer' => ['name' => null, 'topic' => self::TOPIC],
+            'consumer' => ['name' => null, 'topic' => self::TOPIC, 'subscription' => self::SUBSCRIPTION],
+        ]);
 
         self::assertNull($config['connection']['jwt_token'] ?? null);
         self::assertNull($config['producer']['name'] ?? null);
+        self::assertNull($config['consumer']['name'] ?? null);
     }
 
     /**
@@ -221,7 +224,7 @@ final class PulsarTransportConfigurationTest extends TestCase
         ];
         yield 'empty root topic' => [
             ['topic' => ''],
-            'The path "options.topic" cannot contain an empty value',
+            'Invalid configuration for path "options.topic": It cannot be an empty string.',
         ];
         yield 'root topic not a string' => [
             ['topic' => 5],
@@ -251,8 +254,20 @@ final class PulsarTransportConfigurationTest extends TestCase
             $consumer(['subscription' => ['type' => 'Shared']]),
             'The child config "name" under "options.consumer.subscription" must be configured',
         ];
+        yield 'empty consumer name' => [
+            $consumer(['name' => '']),
+            'Invalid configuration for path "options.consumer.name": It cannot be an empty string.',
+        ];
         yield 'empty subscription name' => [
             $consumer(['subscription' => ['name' => '']]),
+            'The path "options.consumer.subscription.name" cannot contain an empty value',
+        ];
+        yield 'blank subscription name' => [
+            $consumer(['subscription' => ['name' => ' ']]),
+            'Invalid configuration for path "options.consumer.subscription.name": It cannot be an empty string.',
+        ];
+        yield 'null subscription name' => [
+            $consumer(['subscription' => ['name' => null]]),
             'The path "options.consumer.subscription.name" cannot contain an empty value',
         ];
         yield 'invalid subscription type' => [
@@ -299,6 +314,10 @@ final class PulsarTransportConfigurationTest extends TestCase
             $retryProducer(['name' => 'retry']),
             'Unrecognized option "name" under "options.consumer.retry.producer"',
         ];
+        yield 'initial subscription name in the retry producer' => [
+            $retryProducer(['initial_subscription_name' => 'sub']),
+            'Unrecognized option "initial_subscription_name" under "options.consumer.retry.producer"',
+        ];
         yield 'invalid compression type of the retry producer' => [
             $retryProducer(['compression_type' => 'LZ4']),
             'The value "LZ4" is not allowed for path "options.consumer.retry.producer.compression_type"',
@@ -340,11 +359,47 @@ final class PulsarTransportConfigurationTest extends TestCase
         ];
         yield 'empty producer topic' => [
             ['producer' => ['topic' => '']],
-            'The path "options.producer.topic" cannot contain an empty value',
+            'Invalid configuration for path "options.producer.topic": It cannot be an empty string.',
         ];
         yield 'invalid compression type' => [
             ['producer' => ['topic' => self::TOPIC, 'compression_type' => 'LZ4']],
             'The value "LZ4" is not allowed for path "options.producer.compression_type"',
+        ];
+        yield 'empty producer name' => [
+            ['producer' => ['topic' => self::TOPIC, 'name' => '']],
+            'Invalid configuration for path "options.producer.name": It cannot be an empty string.',
+        ];
+        yield 'blank producer name' => [
+            ['producer' => ['topic' => self::TOPIC, 'name' => ' ']],
+            'Invalid configuration for path "options.producer.name": It cannot be an empty string.',
+        ];
+        yield 'empty proxy URL' => [
+            ['topic' => self::TOPIC, 'connection' => ['proxy_url' => '']],
+            'Invalid configuration for path "options.connection.proxy_url": It cannot be an empty string.',
+        ];
+        yield 'empty TLS certificate' => [
+            ['topic' => self::TOPIC, 'connection' => ['tls' => ['cert' => '']]],
+            'Invalid configuration for path "options.connection.tls.cert": It cannot be an empty string.',
+        ];
+        yield 'empty TLS key' => [
+            ['topic' => self::TOPIC, 'connection' => ['tls' => ['key' => '']]],
+            'Invalid configuration for path "options.connection.tls.key": It cannot be an empty string.',
+        ];
+        yield 'empty TLS CA certificates' => [
+            ['topic' => self::TOPIC, 'connection' => ['tls' => ['cacert' => '']]],
+            'Invalid configuration for path "options.connection.tls.cacert": It cannot be an empty string.',
+        ];
+        yield 'empty initial subscription name' => [
+            ['topic' => self::TOPIC, 'producer' => ['initial_subscription_name' => '']],
+            'Invalid configuration for path "options.producer.initial_subscription_name": It cannot be an empty',
+        ];
+        yield 'blank topic' => [
+            ['topic' => ' '],
+            'Invalid configuration for path "options.topic": It cannot be an empty string.',
+        ];
+        yield 'empty JWT' => [
+            ['topic' => self::TOPIC, 'connection' => ['jwt_token' => '']],
+            'Invalid configuration for path "options.connection.jwt_token": It cannot be an empty string.',
         ];
         yield 'producer name not a string' => [
             ['producer' => ['topic' => self::TOPIC, 'name' => true]],

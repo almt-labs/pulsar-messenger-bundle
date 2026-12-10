@@ -109,7 +109,6 @@ In this repository, `make dump-reference` prints it in color (it needs
 | `consumer.receive_reconnect.interval` | `1` | Seconds to wait between two attempts. The first one is immediate |
 | `consumer.retry.topic_mode` | `derived` | `derived` or `same`. See [Retries](#retries) |
 | `consumer.retry.producer.compression_type` | `NONE` | `NONE`, `ZLIB` or `ZSTD` |
-| `consumer.retry.producer.initial_subscription_name` | | Creates this subscription with the retry producer, so no retry is lost before a consumer subscribes to the retry topic |
 | `consumer.retry.producer.send_reconnect.max_attempts` | `3` | How many times to reconnect and send again when the connection is lost while sending a retry; `0` never reconnects. See [Retries](#retries) |
 | `consumer.retry.producer.send_reconnect.interval` | `1` | Seconds to wait between two attempts. The first one is immediate |
 

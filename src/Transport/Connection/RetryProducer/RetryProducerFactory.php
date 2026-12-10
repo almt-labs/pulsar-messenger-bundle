@@ -15,11 +15,12 @@ use Pulsar\ProducerOptions;
  * Owns the retry topic rule (`getRetryTopic()`), which `PulsarRetrySender` sends to and `ConsumerFactory` subscribes
  * to, and creates the producers that send failed messages to their retry topic, for `PulsarRetrySender::send()`.
  *
- * The settings come from the `consumer.retry` section (`topic_mode`, and `compression_type`, `send_reconnect` and
- * `initial_subscription_name` in `producer`), not from the root `producer` section. It is optional: without it,
- * the retry topic is derived and the producers use the client defaults. The shared `connection` config applies in both
- * cases. The retry topic is given for each producer (it comes from `topic_mode`), so the section can't set a `topic`,
- * and the producers have no name (see `getName()`).
+ * The settings come from the `consumer.retry` section (`topic_mode`, and `compression_type` and `send_reconnect` in
+ * `producer`), not from the root `producer` section. It is optional: without it, the retry topic is derived and the
+ * producers use the client defaults. The shared `connection` config applies in both cases. The retry topic is given for
+ * each producer (it comes from `topic_mode`), so the section can't set a `topic`, and the producers have no name (see
+ * `getName()`). Nor can it set an `initial_subscription_name`: the consumer subscribes to the retry topics before it
+ * receives a message, so no retry can be sent before its subscription exists.
  *
  * Use `createForTopic()`/`createOptionsForTopic()`, not the inherited `create()`/`createOptions()`, which use the
  * configured topic. Retries belong to the consumer, so it fails without a `consumer` section. Not `final`, so tests
@@ -94,7 +95,7 @@ class RetryProducerFactory extends ProducerFactory
 
     /**
      * Returns `consumer.retry.producer`, which takes the place of the `producer` section for the retry producers.
-     * `PulsarTransportConfiguration` rejects a `topic` or a `name` in it, and fills it in with its defaults whenever
+     * `PulsarTransportConfiguration` fills it in with its defaults whenever
      * `consumer` is set. Retries need a consumer, so it fails without one, like `ConsumerFactory`.
      *
      * @return PulsarRetryProducerConfig

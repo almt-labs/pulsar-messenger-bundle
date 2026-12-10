@@ -28,7 +28,6 @@ final class RetryProducerFactoryTest extends TestCase
                 'retry' => [
                     'producer' => [
                         'compression_type' => 'ZLIB',
-                        'initial_subscription_name' => 'sub',
                         'send_reconnect' => ['max_attempts' => 1, 'interval' => 5],
                     ],
                 ],
@@ -39,7 +38,6 @@ final class RetryProducerFactoryTest extends TestCase
 
         self::assertSame([self::RETRY_TOPIC], $options->getTopics());
         self::assertNull($factory->getName());
-        self::assertSame('sub', $options->getInitialSubscriptionName());
         self::assertSame(CompressionType::ZLIB_VALUE, $factory->getCompressionType());
         self::assertSame(['max_attempts' => 1, 'interval' => 5], $factory->getSendReconnect());
     }
@@ -51,6 +49,7 @@ final class RetryProducerFactoryTest extends TestCase
                 'name' => 'producer-1',
                 'topic' => 'persistent://public/default/b',
                 'compression_type' => 'ZSTD',
+                'initial_subscription_name' => 'other',
                 'send_reconnect' => ['max_attempts' => 0],
             ],
             'consumer' => ['topic' => 'persistent://public/default/a', 'subscription' => self::SUBSCRIPTION],
@@ -60,6 +59,7 @@ final class RetryProducerFactoryTest extends TestCase
 
         self::assertSame([self::RETRY_TOPIC], $options->getTopics());
         self::assertNull($factory->getName());
+        self::assertSame('', $options->getInitialSubscriptionName());
         self::assertSame(CompressionType::NONE_VALUE, $factory->getCompressionType());
         self::assertSame(['max_attempts' => 3, 'interval' => 1], $factory->getSendReconnect());
     }
