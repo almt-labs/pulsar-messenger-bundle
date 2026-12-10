@@ -89,6 +89,7 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
     public const INITIAL_POSITIONS = ['Earliest', 'Latest'];
 
     private const EXAMPLE_TOPIC = 'persistent://public/default/my-topic';
+    private const INVALID_TOPIC_MESSAGE = 'Invalid topic %s. Expected "persistent://tenant/namespace/topic".';
 
     /**
      * Validates the options of the whole transport and fills in their defaults. Every key is checked, so an unknown key
@@ -123,9 +124,8 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
 
         $treeBuilder->getRootNode()
             ->children()
-                ->append(self::nonEmptyStringNode('topic')
+                ->append(self::topicNode()
                     ->info('The topic of both sides. Set it here or in "producer"/"consumer", not in both.')
-                    ->example(self::EXAMPLE_TOPIC)
                 )
                 ->append(self::connectionNode())
                 ->append(self::producerNode())
@@ -206,9 +206,8 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
                         .'messages.'
                     )
                 )
-                ->append(self::nonEmptyStringNode('topic')
+                ->append(self::topicNode()
                     ->info('Set it here or at the root, not in both.')
-                    ->example(self::EXAMPLE_TOPIC)
                 )
                 ->append(self::nonEmptyStringNode('initial_subscription_name')
                     ->info('Creates this subscription with the producer, so no message is lost before a consumer.')
@@ -233,9 +232,8 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
                         .'Unset, it is random.'
                     )
                 )
-                ->append(self::nonEmptyStringNode('topic')
+                ->append(self::topicNode()
                     ->info('To read a single topic. Set here, in "topics", or "topic" at the root: only one of them.')
-                    ->example(self::EXAMPLE_TOPIC)
                 )
                 ->arrayNode('topics')
                     ->info('To read several topics. Set here, in "topic", or "topic" at the root: only one of them.')
@@ -245,6 +243,10 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
                         ->validate()
                             ->ifTrue(static fn (mixed $value): bool => !is_string($value))
                             ->thenInvalid('Invalid value %s. Expected a string.')
+                        ->end()
+                        ->validate()
+                            ->ifTrue(self::isInvalidTopic(...))
+                            ->thenInvalid(self::INVALID_TOPIC_MESSAGE)
                         ->end()
                     ->end()
                 ->end()
@@ -424,6 +426,30 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
         $hasSectionTopic = is_array($section) && (isset($section['topic']) || !empty($section['topics']));
 
         return isset($options['topic']) !== $hasSectionTopic;
+    }
+
+    private static function topicNode(): ScalarNodeDefinition
+    {
+        $node = self::nonEmptyStringNode('topic');
+
+        $node
+            ->example(self::EXAMPLE_TOPIC)
+            ->validate()
+                ->ifTrue(self::isInvalidTopic(...))
+                ->thenInvalid(self::INVALID_TOPIC_MESSAGE)
+            ->end()
+        ;
+
+        return $node;
+    }
+
+    /**
+     * Whether the topic isn't a full topic name (`persistent://` or `non-persistent://`). The client requires one:
+     * unlike other Pulsar clients, it doesn't complete a short name such as `my-topic`.
+     */
+    private static function isInvalidTopic(mixed $topic): bool
+    {
+        return is_string($topic) && 1 !== preg_match('#^(non-)?persistent://[^/\s]+/[^/\s]+/\S+$#D', $topic);
     }
 
     private static function hasHostAndPort(string $url): bool

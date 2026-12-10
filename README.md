@@ -87,7 +87,7 @@ In this repository, `make dump-reference` prints it in color (it needs
 
 | Option | Default | Description |
 |---|---|---|
-| `topic` | | Topic of both sides |
+| `topic` | | Topic of both sides. Like every topic option, it must be a full name: `persistent://tenant/namespace/topic` |
 | `connection.connect_timeout` | `10` | How many seconds the producer, the consumer and the retry producers wait for their connection to the broker that serves the topic to open, on each connect and reconnect. It doesn't limit how long a send or a receive takes |
 | `connection.jwt_token` | | JWT used to authenticate |
 | `connection.proxy_url` | | The proxy to reach the topic's broker through, for example `pulsar://proxy:6650`. The host and the port are required. The DSN's host is still contacted first |

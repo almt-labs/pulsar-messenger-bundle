@@ -118,6 +118,13 @@ final class PulsarTransportConfigurationTest extends TestCase
         self::assertNull($config['consumer']['name'] ?? null);
     }
 
+    public function testProcessAcceptsANonPersistentTopic(): void
+    {
+        $config = PulsarTransportConfiguration::process(['topic' => 'non-persistent://public/default/test']);
+
+        self::assertSame('non-persistent://public/default/test', $config['topic'] ?? null);
+    }
+
     public function testProcessAcceptsAProxyUrlWithAHostAndAPort(): void
     {
         $config = PulsarTransportConfiguration::process(
@@ -311,6 +318,14 @@ final class PulsarTransportConfigurationTest extends TestCase
             $consumer(['topics' => [self::TOPIC]]),
             'Invalid configuration for path "options.consumer": Set either "topic" or "topics", not both.',
         ];
+        yield 'short consumer topic' => [
+            $consumer(['topic' => 'orders']),
+            'Invalid configuration for path "options.consumer.topic": Invalid topic "orders"',
+        ];
+        yield 'short topic in topics' => [
+            ['consumer' => ['topics' => [self::TOPIC, 'orders'], 'subscription' => self::SUBSCRIPTION]],
+            'Invalid configuration for path "options.consumer.topics.1": Invalid topic "orders"',
+        ];
         yield 'topics element not a string' => [
             ['consumer' => ['topics' => [5], 'subscription' => self::SUBSCRIPTION]],
             'Invalid value 5. Expected a string.',
@@ -417,6 +432,26 @@ final class PulsarTransportConfigurationTest extends TestCase
         yield 'empty initial subscription name' => [
             ['topic' => self::TOPIC, 'producer' => ['initial_subscription_name' => '']],
             'Invalid configuration for path "options.producer.initial_subscription_name": It cannot be an empty',
+        ];
+        yield 'short root topic' => [
+            ['topic' => 'orders'],
+            'Invalid configuration for path "options.topic": Invalid topic "orders"',
+        ];
+        yield 'root topic without a topic name' => [
+            ['topic' => 'persistent://public/default/'],
+            'Invalid configuration for path "options.topic": Invalid topic "persistent:\/\/public\/default\/"',
+        ];
+        yield 'root topic without a namespace' => [
+            ['topic' => 'persistent://public/orders'],
+            'Invalid configuration for path "options.topic": Invalid topic "persistent:\/\/public\/orders"',
+        ];
+        yield 'root topic with another scheme' => [
+            ['topic' => 'http://public/default/orders'],
+            'Invalid configuration for path "options.topic": Invalid topic "http:\/\/public\/default\/orders"',
+        ];
+        yield 'short producer topic' => [
+            ['producer' => ['topic' => 'orders']],
+            'Invalid configuration for path "options.producer.topic": Invalid topic "orders"',
         ];
         yield 'blank topic' => [
             ['topic' => ' '],
