@@ -118,6 +118,15 @@ final class PulsarTransportConfigurationTest extends TestCase
         self::assertNull($config['consumer']['name'] ?? null);
     }
 
+    public function testProcessAcceptsAProxyUrlWithAHostAndAPort(): void
+    {
+        $config = PulsarTransportConfiguration::process(
+            ['topic' => self::TOPIC, 'connection' => ['proxy_url' => 'pulsar+ssl://proxy.example.com:6651']]
+        );
+
+        self::assertSame('pulsar+ssl://proxy.example.com:6651', $config['connection']['proxy_url'] ?? null);
+    }
+
     /**
      * @return iterable<string, array{array<mixed>, string}>
      */
@@ -376,6 +385,22 @@ final class PulsarTransportConfigurationTest extends TestCase
         yield 'empty proxy URL' => [
             ['topic' => self::TOPIC, 'connection' => ['proxy_url' => '']],
             'Invalid configuration for path "options.connection.proxy_url": It cannot be an empty string.',
+        ];
+        yield 'proxy URL not a URL' => [
+            ['topic' => self::TOPIC, 'connection' => ['proxy_url' => 'garbage']],
+            'Invalid configuration for path "options.connection.proxy_url": It must be a URL with a host and a port',
+        ];
+        yield 'proxy URL without a port' => [
+            ['topic' => self::TOPIC, 'connection' => ['proxy_url' => 'pulsar://proxy']],
+            'Invalid configuration for path "options.connection.proxy_url": It must be a URL with a host and a port',
+        ];
+        yield 'proxy URL without a host' => [
+            ['topic' => self::TOPIC, 'connection' => ['proxy_url' => 'pulsar://:6650']],
+            'Invalid configuration for path "options.connection.proxy_url": It must be a URL with a host and a port',
+        ];
+        yield 'proxy URL with an invalid port' => [
+            ['topic' => self::TOPIC, 'connection' => ['proxy_url' => 'pulsar://proxy:abc']],
+            'Invalid configuration for path "options.connection.proxy_url": It must be a URL with a host and a port',
         ];
         yield 'empty TLS certificate' => [
             ['topic' => self::TOPIC, 'connection' => ['tls' => ['cert' => '']]],

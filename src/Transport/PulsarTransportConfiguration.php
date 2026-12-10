@@ -164,6 +164,11 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
                 ->append(self::nonEmptyStringNode('proxy_url')
                     ->info('The proxy to reach the topic\'s broker through. The DSN\'s host is still contacted first.')
                     ->example('pulsar://proxy:6650')
+                    ->validate()
+                        // without them, the client fails with a TypeError when it connects
+                        ->ifTrue(static fn (mixed $value): bool => is_string($value) && !self::hasHostAndPort($value))
+                        ->thenInvalid('It must be a URL with a host and a port, like "pulsar://proxy:6650".')
+                    ->end()
                 )
                 ->arrayNode('tls')
                     ->info('Requires a pulsar+ssl:// DSN. The files must exist.')
@@ -419,6 +424,11 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
         $hasSectionTopic = is_array($section) && (isset($section['topic']) || !empty($section['topics']));
 
         return isset($options['topic']) !== $hasSectionTopic;
+    }
+
+    private static function hasHostAndPort(string $url): bool
+    {
+        return is_array($parts = parse_url($url)) && isset($parts['host'], $parts['port']);
     }
 
     /**
