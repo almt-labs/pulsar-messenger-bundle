@@ -82,6 +82,9 @@ that names the option. To print every option with its default value and descript
 php bin/console almt-labs:pulsar:config:dump-reference
 ```
 
+In this repository, `make dump-reference` prints it in color (it needs
+[`pygmentize`](https://pygments.org/docs/cmdline/) on your computer).
+
 | Option | Default | Description |
 |---|---|---|
 | `topic` | | Topic of both sides |
@@ -101,8 +104,8 @@ php bin/console almt-labs:pulsar:config:dump-reference
 | `consumer.subscription.name` | | Required. The name of the group of workers that reads the topic. Workers of the same group share the messages, and each group gets its own copy of every message |
 | `consumer.subscription.type` | `Shared` | How the subscription's workers split the messages. `Shared`: each message goes to any of them. `Key_Shared`: messages with the same key go to the same worker. `Failover`: one worker gets them all, and another takes over if it stops. `Exclusive`: only one worker can connect. `Failover` and `Exclusive` ignore delays, retry delays included |
 | `consumer.subscription.initial_position` | `Earliest` | Where a new subscription starts: `Earliest` also reads the messages already in the topic, `Latest` only the ones sent from then on. It has no effect once the subscription exists |
-| `consumer.receive_queue_size` | `1000` | How many messages of each topic a worker receives ahead. Other workers can't handle them meanwhile, so lower it when the handlers are slow |
-| `consumer.receive_reconnect.max_attempts` | `0` | How many times to reconnect when the connection is lost while receiving messages; `0` never reconnects. It doesn't apply to acknowledging: a failed ack closes the connection, the worker gets a `TransportException`, and the broker delivers the message again |
+| `consumer.receive_queue_size` | `100` | How many messages of each topic a worker receives ahead. Other workers can't handle them meanwhile, so lower it when the handlers are slow. On a failure transport, it also limits how many messages the `messenger:failed:*` commands find, see [Failure transport](#failure-transport) |
+| `consumer.receive_reconnect.max_attempts` | `0` | How many times to reconnect when the connection is lost while receiving messages; `0` never reconnects. It doesn't apply to acknowledging. Off by default, see [Slow handlers](#slow-handlers) |
 | `consumer.receive_reconnect.interval` | `1` | Seconds to wait between two attempts. The first one is immediate |
 | `consumer.retry.topic_mode` | `derived` | `derived` or `same`. See [Retries](#retries) |
 | `consumer.retry.producer.compression_type` | `NONE` | `NONE`, `ZLIB` or `ZSTD` |
@@ -166,6 +169,38 @@ broker delivers the message again, so handlers should be idempotent (at-least-on
 
 When a worker stops, it waits 300 ms before it closes its connections, so that the broker receives its last
 acknowledgements. A worker that is killed (`SIGKILL`) can't wait, so its last messages may be delivered again.
+
+### Slow handlers
+
+**A handler must finish before the broker's keep-alive timeout.** While a handler runs, the worker can't answer the
+broker's pings. If it runs for too long, the broker closes the connection and makes the unacknowledged messages
+available for redelivery.
+
+The worker then loses the acknowledgement without noticing, because the Pulsar client sends it without waiting for the 
+broker's answer, and PHP can still write to a connection that the broker has closed. The client takes the message as
+acknowledged, but the broker delivers it again, to this worker or to another one. If the handler is always that slow,
+this repeats forever.
+
+To avoid it, raise `keepAliveIntervalSeconds` on the broker above the longest time a handler can take, with a margin.
+
+#### Why `receive_reconnect` is off by default
+
+Reconnecting wouldn't fix this problem, it would hide it:
+
+- `consumer.receive_reconnect` applies only when the worker reads messages, not when it acknowledges them.
+- Reconnecting to acknowledge wouldn't help either: once the connection is closed, the broker may already have delivered
+  the message to another worker, so it would be handled twice.
+
+Without it, the next read after the lost connection throws a `TransportException` and the worker stops. The message is
+still delivered again, but the error shows that a handler is too slow, instead of the worker repeating it silently.
+Run the workers under a process manager that restarts them, such as Supervisor or systemd.
+
+#### What will change
+
+- A pull request to the Pulsar client makes it wait for the broker's answer to an acknowledgement. Once it is released,
+  a lost acknowledgement will no longer be silent, so `receive_reconnect` could stay on without hiding the problem.
+- The next version of the transport, for Symfony Messenger 7.4, should fix the cause: it will use the `--keepalive`
+  option of `messenger:consume` (Symfony 7.2 and later) to answer the broker while a handler runs.
 
 ### Consuming only some topics
 
@@ -238,8 +273,9 @@ messages to the same failure topic, and the broker accepts only one connected pr
 would fail to send theirs.
 
 The `consumer` section is for `messenger:failed:show`, `messenger:failed:retry` and `messenger:failed:remove`, which
-read the failure topic. To list the messages, the transport receives every waiting message without acknowledging it,
-so these commands are slow on a large backlog.
+read the failure topic. To find the messages, the transport receives the waiting ones without acknowledging them, up to
+`consumer.receive_queue_size` (100 by default). Raise it on this transport if more messages can wait there: the commands
+don't see the others, nor count them.
 
 It uses `consumer.retry.topic_mode: same` because the failure topic doesn't have the problem `derived` solves. `derived`
 is for topics that several subscriptions read, typically several applications: each subscription retries its own failed

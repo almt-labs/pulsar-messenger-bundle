@@ -247,10 +247,11 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
                 ->integerNode('receive_queue_size')
                     ->info(
                         'How many messages of each topic a worker receives ahead. Other workers can\'t handle them '
-                        .'meanwhile, so lower it when the handlers are slow.'
+                        .'meanwhile, so lower it when the handlers are slow. On a failure transport, it also limits '
+                        .'how many messages the messenger:failed:* commands find.'
                     )
                     ->min(1)
-                    ->defaultValue(1000)
+                    ->defaultValue(100)
                 ->end()
                 ->arrayNode('subscription')
                     ->isRequired()
@@ -286,7 +287,10 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
                 ->end()
                 ->append(self::reconnectNode(
                     'receive_reconnect',
-                    'Reconnects when the connection is lost while receiving, but not while acknowledging.',
+                    'Reconnects when the connection is lost while receiving, but not while acknowledging. Off by '
+                    .'default until the client notices a connection lost while acknowledging (a pull request to the '
+                    .'client will fix it). Until then, reconnecting would hide that a handler runs longer than the '
+                    .'broker\'s keep-alive timeout, so its message is delivered again and again.',
                     maxAttempts: 0,
                     interval: 1,
                 ))
