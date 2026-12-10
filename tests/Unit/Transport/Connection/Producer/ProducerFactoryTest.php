@@ -76,13 +76,23 @@ final class ProducerFactoryTest extends TestCase
         self::assertSame('persistent://public/default/a', $factory->getTopic());
     }
 
+    public function testCreateOptionsNeedsOnlyTheRootTopic(): void
+    {
+        $factory = $this->createFactory(['topic' => 'persistent://public/default/a']);
+
+        self::assertSame(['persistent://public/default/a'], $factory->createOptions()->getTopics());
+        self::assertNull($factory->getName());
+        self::assertSame(CompressionType::NONE_VALUE, $factory->getCompressionType());
+        self::assertSame(3, $factory->getMaxReconnects());
+    }
+
     /**
      * @return iterable<string, array{array<mixed>, string}>
      */
     public static function invalidConfigProvider(): iterable
     {
-        yield 'no producer' => [
-            ['topic' => 'persistent://public/default/a'],
+        yield 'no producer and no root topic' => [
+            [],
             'No producer configured for Pulsar transport.',
         ];
         yield 'root and producer topic' => [

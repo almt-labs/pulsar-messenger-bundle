@@ -55,7 +55,6 @@ framework:
                     topic: "persistent://my-tenant/my-namespace/orders"
                     connection:
                         jwt_token: "%env(MESSENGER_TOKEN)%"
-                    producer: ~
                     consumer:
                         subscription:
                             name: "my-app"
@@ -65,8 +64,9 @@ framework:
             'App\Message\PlaceOrder': orders
 ```
 
-- `producer` is required to send, and `consumer` (with `subscription.name`) to consume. A transport with only a
-  `producer` section is a valid send-only transport, and the other way round. The options are validated the first
+- To send, set the topic at the root or a `producer` section. With the topic at the root, `producer` is optional: set
+  it only to change its defaults. To consume, set `consumer` (with `subscription.name`). A transport can be send-only
+  or consume-only. The options are validated the first
   time the transport is used, and every section that is set is checked, so an error in `consumer` also makes sending
   fail.
 - `retry_producer` configures the retries of the consuming side (see [Retries](#retries)). It is optional, and it
@@ -218,7 +218,6 @@ framework:
                     topic: "persistent://my-tenant/my-namespace/failed"
                     connection:
                         jwt_token: "%env(MESSENGER_TOKEN)%"
-                    producer: ~
                     consumer:
                         subscription:
                             name: "my-app"
@@ -229,8 +228,8 @@ framework:
 ```
 
 Messenger sends a message that has no retries left to the failure transport, which publishes it to the failure topic
-with its producer. So the transport needs a `producer` section: leave it empty (`producer: ~`) to
-use the defaults, or set the producer options you need. Don't set `producer.name`: every worker sends its failed 
+with its producer. With the topic at the root, the transport needs no `producer` section, unless you want to change
+the producer's defaults. Don't set `producer.name`: every worker sends its failed 
 messages to the same failure topic, and the broker accepts only one connected producer per name, so the other workers 
 would fail to send theirs.
 

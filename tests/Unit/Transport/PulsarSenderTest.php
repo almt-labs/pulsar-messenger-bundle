@@ -56,7 +56,7 @@ final class PulsarSenderTest extends TestCase
         $this->expectException(TransportException::class);
         $this->expectExceptionMessage('No producer configured for Pulsar transport.');
 
-        $this->producerFactory = $this->createProducerFactory(['topic' => self::TOPIC]);
+        $this->producerFactory = $this->createProducerFactory([]);
         $this->producerFactory->expects($this->never())->method('create');
 
         $this->createSender()->send(new Envelope(new \stdClass()));

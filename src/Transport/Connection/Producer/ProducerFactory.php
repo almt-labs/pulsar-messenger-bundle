@@ -152,7 +152,9 @@ class ProducerFactory
     protected function getProducerConfig(): array
     {
         return $this->getConfig()['producer']
-            ?? throw new OptionsException('No producer configured for Pulsar transport.');
+            ?? throw new OptionsException(
+                'No producer configured for Pulsar transport. Set "topic" at the root of its options, or "producer".'
+            );
     }
 
     /**

@@ -23,7 +23,8 @@ use Symfony\Component\Config\Definition\Processor;
  * isn't set isn't validated, so a transport can still be only a producer or only a consumer.
  *
  * The types below describe the processed config: a section that is set gets the defaults of its children, and
- * `retry_producer` is filled in whenever `consumer` is set, so a consumer without it still knows its retry topic mode.
+ * `producer` is filled in whenever the root `topic` is set, so a transport with only a topic can send, and
+ * `retry_producer` whenever `consumer` is set, so a consumer without it still knows its retry topic mode.
  *
  * @phpstan-type PulsarProducerConfig array{
  *     name?: ?string,
@@ -99,6 +100,11 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
      */
     public static function process(array $options): array
     {
+        // the root topic is all a producer needs, so it sends with the default settings without "producer"
+        if (isset($options['topic'])) {
+            $options['producer'] ??= [];
+        }
+
         // a section that is set gets its defaults: the retry topic mode is derived without "retry_producer"
         if (isset($options['consumer'])) {
             $options['retry_producer'] ??= [];
@@ -184,7 +190,7 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
         $node = new ArrayNodeDefinition('producer');
 
         $children = $node
-            ->info('Required to send.')
+            ->info('Optional when the topic is set at the root: without it, messages are sent with the defaults.')
             ->children()
                 ->append(self::stringNode('name')
                     ->info('Must be unique per topic: leave it unset when several processes send to the topic.')

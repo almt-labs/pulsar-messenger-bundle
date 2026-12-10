@@ -37,12 +37,12 @@ final class PulsarTransportConfigurationTest extends TestCase
     public function testProcessFillsInTheDefaultsOfTheConsumerSide(): void
     {
         $config = PulsarTransportConfiguration::process(
-            ['topic' => self::TOPIC, 'consumer' => ['subscription' => self::SUBSCRIPTION]]
+            ['consumer' => ['topic' => self::TOPIC, 'subscription' => self::SUBSCRIPTION]]
         );
 
         self::assertSame([
-            'topic' => self::TOPIC,
             'consumer' => [
+                'topic' => self::TOPIC,
                 'subscription' => ['name' => 'sub', 'type' => 'Shared', 'initial_position' => 'Latest'],
                 'topics' => [],
                 'receive_queue_size' => 1000,
@@ -59,11 +59,17 @@ final class PulsarTransportConfigurationTest extends TestCase
 
     public function testProcessLeavesOutTheSectionsThatAreNotSet(): void
     {
-        self::assertSame(
-            ['topic' => self::TOPIC],
-            PulsarTransportConfiguration::process(
-                ['topic' => self::TOPIC]
-            ),
+        self::assertSame([], PulsarTransportConfiguration::process([]));
+    }
+
+    public function testProcessFillsInTheProducerWhenTheTopicIsAtTheRoot(): void
+    {
+        self::assertEquals(
+            [
+                'topic' => self::TOPIC,
+                'producer' => ['compression_type' => 'NONE', 'max_reconnects' => 3],
+            ],
+            PulsarTransportConfiguration::process(['topic' => self::TOPIC]),
         );
     }
 
