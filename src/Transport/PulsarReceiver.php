@@ -72,7 +72,7 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
 
     /**
      * Receives some messages from the given queues only, for the `--queues` option of `messenger:consume`. A queue is
-     * one of the configured topics; with `retry_producer.topic_mode: derived`, its retry topic is read too.
+     * one of the configured topics; with `consumer.retry.topic_mode: derived`, its retry topic is read too.
      *
      * @param string[] $queueNames
      *

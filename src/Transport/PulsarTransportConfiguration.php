@@ -24,7 +24,7 @@ use Symfony\Component\Config\Definition\Processor;
  *
  * The types below describe the processed config: a section that is set gets the defaults of its children, and
  * `producer` is filled in whenever the root `topic` is set, so a transport with only a topic can send, and
- * `retry_producer` whenever `consumer` is set, so a consumer without it still knows its retry topic mode.
+ * `consumer.retry` whenever `consumer` is set, so a consumer without it still knows its retry topic mode.
  *
  * @phpstan-type PulsarProducerConfig array{
  *     name?: ?string,
@@ -34,10 +34,13 @@ use Symfony\Component\Config\Definition\Processor;
  *     max_reconnects: int,
  * }
  * @phpstan-type PulsarRetryProducerConfig array{
- *     topic_mode: string,
  *     compression_type: string,
  *     initial_subscription_name?: ?string,
  *     max_reconnects: int,
+ * }
+ * @phpstan-type PulsarRetryConfig array{
+ *     topic_mode: string,
+ *     producer: PulsarRetryProducerConfig,
  * }
  * @phpstan-type PulsarSubscriptionConfig array{
  *     name: string,
@@ -55,6 +58,7 @@ use Symfony\Component\Config\Definition\Processor;
  *         interval: int,
  *         limit: int,
  *     },
+ *     retry: PulsarRetryConfig,
  * }
  * @phpstan-type PulsarTlsConfig array{
  *     cert?: ?string,
@@ -74,7 +78,6 @@ use Symfony\Component\Config\Definition\Processor;
  *     connection?: PulsarConnectionConfig,
  *     producer?: PulsarProducerConfig,
  *     consumer?: PulsarConsumerConfig,
- *     retry_producer?: PulsarRetryProducerConfig,
  * }
  */
 final class PulsarTransportConfiguration implements ConfigurationInterface
@@ -105,11 +108,6 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
             $options['producer'] ??= [];
         }
 
-        // a section that is set gets its defaults: the retry topic mode is derived without "retry_producer"
-        if (isset($options['consumer'])) {
-            $options['retry_producer'] ??= [];
-        }
-
         try {
             /** @var PulsarConfig $config the tree guarantees this shape */
             $config = (new Processor())->processConfiguration(new self(), [$options]);
@@ -134,7 +132,6 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
                 ->append(self::connectionNode())
                 ->append(self::producerNode())
                 ->append(self::consumerNode())
-                ->append(self::retryProducerNode())
             ->end()
             // each topic rule passes when its section isn't set, so a producer-only or consumer-only transport is valid
             ->validate()
@@ -144,11 +141,6 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
             ->validate()
                 ->ifTrue(static fn (array $options): bool => !self::isTopicInOnePlace($options, 'consumer'))
                 ->thenInvalid('Set the topic in exactly one place: at the root or in "consumer" ("topic" or "topics").')
-            ->end()
-            ->validate()
-                ->ifTrue(static fn (array $options): bool => isset($options['retry_producer'])
-                    && !isset($options['consumer']))
-                ->thenInvalid('The "retry_producer" section requires "consumer": only a consuming transport retries.')
             ->end()
         ;
 
@@ -256,6 +248,7 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
                         ->integerNode('limit')->min(0)->defaultValue(5)->end()
                     ->end()
                 ->end()
+                ->append(self::retryNode())
             ->end()
             ->validate()
                 ->ifTrue(static fn (array $consumer): bool => isset($consumer['topic']) && [] !== $consumer['topics'])
@@ -266,16 +259,17 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
         return $node;
     }
 
-    private static function retryProducerNode(): ArrayNodeDefinition
+    private static function retryNode(): ArrayNodeDefinition
     {
-        $node = new ArrayNodeDefinition('retry_producer');
+        $node = new ArrayNodeDefinition('retry');
 
-        $children = $node
+        $node
             ->info(
-                'The producers that send failed messages to their retry topic; requires "consumer". They have no topic '
-                .'option (see "topic_mode"), and no name option: the client names each one randomly, so several '
-                .'workers can send retries to the same topic.'
+                'Where and how failed messages are sent again. '
+                .'Messenger\'s "retry_strategy" decides whether and when.'
             )
+            // a consumer without "retry" still needs its retry topic mode
+            ->addDefaultsIfNotSet()
             ->children()
                 ->enumNode('topic_mode')
                     ->info(sprintf(
@@ -286,6 +280,24 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
                     ->values([self::RETRY_TOPIC_MODE_DERIVED, self::RETRY_TOPIC_MODE_SAME])
                     ->defaultValue(self::RETRY_TOPIC_MODE_DERIVED)
                 ->end()
+                ->append(self::retryProducerNode())
+            ->end()
+        ;
+
+        return $node;
+    }
+
+    private static function retryProducerNode(): ArrayNodeDefinition
+    {
+        $node = new ArrayNodeDefinition('producer');
+
+        $children = $node
+            ->info(
+                'The producers that send the retries. They have no topic option (see "topic_mode"), and no name '
+                .'option: the client names each one randomly, so several workers can send retries to the same topic.'
+            )
+            ->addDefaultsIfNotSet()
+            ->children()
         ;
 
         self::appendProducerSettings($children);
@@ -294,7 +306,7 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
     }
 
     /**
-     * Appends the settings that `producer` and `retry_producer` share.
+     * Appends the settings that `producer` and `consumer.retry.producer` share.
      */
     private static function appendProducerSettings(NodeBuilder $children): void
     {

@@ -12,8 +12,8 @@ use Pulsar\Exception\OptionsException;
  *
  * Same strategy as the Symfony AMQP transport: on a connection error (socket closed by the broker, EOF, broker
  * restarting...) it drops the producer connection and sends again with a new one, up to the given number of times
- * (`max_reconnects` of the `producer` or `retry_producer` section). The send callable creates the connection
- * lazily, so a failed first connection is reconnected too.
+ * (`max_reconnects` of the `producer` or `consumer.retry.producer` section). The send callable creates the
+ * connection lazily, so a failed first connection is reconnected too.
  *
  * A send can fail after the broker has stored the message, so sending again may publish it twice. The broker drops
  * the copy only when the message has a sequence id (`MessageSequenceIdStamp`) and deduplication is enabled. Messages

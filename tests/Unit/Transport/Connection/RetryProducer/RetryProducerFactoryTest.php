@@ -25,11 +25,13 @@ final class RetryProducerFactoryTest extends TestCase
             'consumer' => [
                 'topic' => self::TOPIC,
                 'subscription' => self::SUBSCRIPTION,
-            ],
-            'retry_producer' => [
-                'compression_type' => 'ZLIB',
-                'initial_subscription_name' => 'sub',
-                'max_reconnects' => 1,
+                'retry' => [
+                    'producer' => [
+                        'compression_type' => 'ZLIB',
+                        'initial_subscription_name' => 'sub',
+                        'max_reconnects' => 1,
+                    ],
+                ],
             ],
         ]);
 
@@ -95,13 +97,13 @@ final class RetryProducerFactoryTest extends TestCase
             'consumer' => [
                 'topic' => self::TOPIC,
                 'subscription' => self::SUBSCRIPTION,
+                'retry' => ['producer' => ['compression_type' => 'LZ4']],
             ],
-            'retry_producer' => ['compression_type' => 'LZ4'],
         ];
 
         $this->expectException(OptionsException::class);
         $this->expectExceptionMessage(
-            'The value "LZ4" is not allowed for path "options.retry_producer.compression_type"',
+            'The value "LZ4" is not allowed for path "options.consumer.retry.producer.compression_type"',
         );
 
         $this->createFactory($config)->createOptionsForTopic(self::RETRY_TOPIC);
@@ -185,8 +187,8 @@ final class RetryProducerFactoryTest extends TestCase
             'consumer' => [
                 'topic' => 'persistent://public/default/a',
                 'subscription' => ['name' => $subscriptionName],
+                'retry' => ['topic_mode' => $retryTopicMode],
             ],
-            'retry_producer' => ['topic_mode' => $retryTopicMode],
         ]);
 
         self::assertSame($expected, $factory->getRetryTopic($topic));

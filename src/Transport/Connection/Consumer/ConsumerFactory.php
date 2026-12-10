@@ -97,7 +97,7 @@ class ConsumerFactory
     /**
      * Returns the topics the consumer subscribes to: the configured ones (only those named in `$queueNames`, the
      * `--queues` of `messenger:consume`, when given), each followed by its retry topic, without duplicates. With
-     * `retry_producer.topic_mode: same`, the retry topic is the topic itself, so only the configured topics remain.
+     * `consumer.retry.topic_mode: same`, the retry topic is the topic itself, so only the configured topics remain.
      *
      * @param list<string>|null $queueNames
      *

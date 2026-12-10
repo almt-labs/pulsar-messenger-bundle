@@ -15,9 +15,9 @@ use Symfony\Component\Messenger\Transport\TransportInterface;
 /**
  * Creates the transport for `pulsar://` and `pulsar+ssl://` DSNs. `PulsarTransportConfiguration` defines its options.
  *
- * A transport that consumes sends its failed messages to their retry topic (chosen by `retry_producer.topic_mode`)
- * with the settings of the `retry_producer` section, or with the client defaults without it. The `producer` section is
- * only for sending.
+ * A transport that consumes sends its failed messages to their retry topic (chosen by `consumer.retry.topic_mode`)
+ * with the settings of the `consumer.retry.producer` section, or with the client defaults without it. The root
+ * `producer` section is only for sending.
  *
  * The container sets the logger with `setLogger()`. Without one, the transports don't log.
  *

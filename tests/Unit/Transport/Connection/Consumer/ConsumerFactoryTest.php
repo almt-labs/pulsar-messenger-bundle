@@ -125,8 +125,8 @@ final class ConsumerFactoryTest extends TestCase
             'topic' => $rootTopic,
             'consumer' => [
                 'subscription' => ['name' => $subscriptionName],
+                'retry' => ['topic_mode' => $retryTopicMode],
             ],
-            'retry_producer' => ['topic_mode' => $retryTopicMode],
         ])->createOptions();
 
         self::assertSame($expected, $options->getTopics());
@@ -146,8 +146,8 @@ final class ConsumerFactoryTest extends TestCase
             'consumer' => [
                 'topic' => $topic,
                 'subscription' => ['name' => $subscriptionName],
+                'retry' => ['topic_mode' => $retryTopicMode],
             ],
-            'retry_producer' => ['topic_mode' => $retryTopicMode],
         ])->createOptions();
 
         self::assertSame($expected, $options->getTopics());
@@ -168,8 +168,8 @@ final class ConsumerFactoryTest extends TestCase
             'consumer' => [
                 'topics' => $topics,
                 'subscription' => ['name' => $subscriptionName],
+                'retry' => ['topic_mode' => $retryTopicMode],
             ],
-            'retry_producer' => ['topic_mode' => $retryTopicMode],
         ])->createOptions();
 
         self::assertSame($expected, $options->getTopics());
@@ -213,8 +213,8 @@ final class ConsumerFactoryTest extends TestCase
                     'persistent://public/default/c',
                 ],
                 'subscription' => ['name' => self::SUBSCRIPTION_NAME],
+                'retry' => ['topic_mode' => $retryTopicMode],
             ],
-            'retry_producer' => ['topic_mode' => $retryTopicMode],
         ])->createOptions($queueNames);
 
         self::assertSame($expected, $options->getTopics());

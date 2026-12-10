@@ -129,7 +129,7 @@ final class PulsarRetrySenderTest extends PulsarIntegrationTestCase
         // creates the retry topic's subscription, so it keeps the retries sent while no consumer is connected
         $this->pulsarClient->createConsumer($this->getDerivedRetryTopic(), self::SUBSCRIPTION)->close();
 
-        $retrySender = $this->createRetrySender(['max_reconnects' => 1], $logger);
+        $retrySender = $this->createRetrySender(['producer' => ['max_reconnects' => 1]], $logger);
 
         $firstMessage = new TestMessage('first');
         $secondMessage = new TestMessage('second');
@@ -160,13 +160,12 @@ final class PulsarRetrySenderTest extends PulsarIntegrationTestCase
     }
 
     /**
-     * Only the consumer and retry producer sections are set, as in a consumer-only transport: the retry sender reads
-     * the consuming side.
+     * Only the consumer section is set, as in a consumer-only transport: the retry sender reads the consuming side.
      *
-     * @param array<string, mixed> $retryProducerConfig the retry_producer section
+     * @param array<string, mixed> $retryConfig the consumer.retry section
      */
     private function createRetrySender(
-        array $retryProducerConfig = [],
+        array $retryConfig = [],
         LoggerInterface $logger = new NullLogger(),
     ): PulsarRetrySender {
         $options = [
@@ -174,8 +173,8 @@ final class PulsarRetrySenderTest extends PulsarIntegrationTestCase
             'connection' => $this->getConnectionConfig(),
             'consumer' => [
                 'subscription' => ['name' => self::SUBSCRIPTION],
+                'retry' => $retryConfig,
             ],
-            'retry_producer' => $retryProducerConfig,
         ];
 
         return new PulsarRetrySender(

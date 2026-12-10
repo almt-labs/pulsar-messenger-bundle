@@ -105,8 +105,8 @@ final class PulsarRetrySenderTest extends TestCase
             'consumer' => [
                 'topic' => self::TOPIC,
                 'subscription' => ['name' => 'sub'],
+                'retry' => ['producer' => ['max_reconnects' => 0]],
             ],
-            'retry_producer' => ['max_reconnects' => 0],
         ]);
 
         $previous = new IOException('Broken pipe');

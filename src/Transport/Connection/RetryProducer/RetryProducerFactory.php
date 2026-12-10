@@ -15,8 +15,8 @@ use Pulsar\ProducerOptions;
  * Owns the retry topic rule (`getRetryTopic()`), which `PulsarRetrySender` sends to and `ConsumerFactory` subscribes
  * to, and creates the producers that send failed messages to their retry topic, for `PulsarRetrySender::send()`.
  *
- * The settings come from the `retry_producer` section (`topic_mode`, `compression_type`, `initial_subscription_name`,
- * `max_reconnects`), not from the `producer` section, which is only for sending. The section is optional: without it,
+ * The settings come from the `consumer.retry` section (`topic_mode`, and `compression_type`, `max_reconnects` and
+ * `initial_subscription_name` in `producer`), not from the root `producer` section. It is optional: without it,
  * the retry topic is derived and the producers use the client defaults. The shared `connection` config applies in both
  * cases. The retry topic is given for each producer (it comes from `topic_mode`), so the section can't set a `topic`,
  * and the producers have no name (see `getName()`).
@@ -63,9 +63,10 @@ class RetryProducerFactory extends ProducerFactory
     public function getRetryTopic(string $topic): string
     {
         // the consumer section first, so a missing section fails with its own message
-        $subscriptionName = $this->getConsumerConfig()['subscription']['name'];
+        $consumerConfig = $this->getConsumerConfig();
+        $subscriptionName = $consumerConfig['subscription']['name'];
 
-        if (PulsarTransportConfiguration::RETRY_TOPIC_MODE_DERIVED !== $this->getProducerConfig()['topic_mode']) {
+        if (PulsarTransportConfiguration::RETRY_TOPIC_MODE_DERIVED !== $consumerConfig['retry']['topic_mode']) {
             return $topic;
         }
 
@@ -92,7 +93,7 @@ class RetryProducerFactory extends ProducerFactory
     }
 
     /**
-     * Returns `retry_producer`, which takes the place of the `producer` section for the retry producers.
+     * Returns `consumer.retry.producer`, which takes the place of the `producer` section for the retry producers.
      * `PulsarTransportConfiguration` rejects a `topic` or a `name` in it, and fills it in with its defaults whenever
      * `consumer` is set. Retries need a consumer, so it fails without one, like `ConsumerFactory`.
      *
@@ -102,8 +103,7 @@ class RetryProducerFactory extends ProducerFactory
      */
     protected function getProducerConfig(): array
     {
-        return $this->getConfig()['retry_producer']
-            ?? throw new OptionsException('No consumer configured for Pulsar transport.');
+        return $this->getConsumerConfig()['retry']['producer'];
     }
 
     /**

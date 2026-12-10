@@ -22,9 +22,10 @@ framework:
                             # Pulsar delays messages only on Shared subscriptions, so the retries of messenger:failed:retry wait
                             type: "Shared"
                             initial_position: "Earliest"
-                    retry_producer:
-                        topic_mode: same
-                        compression_type: ZSTD
+                        retry:
+                            topic_mode: same
+                            producer:
+                                compression_type: ZSTD
 
             consumer:
                 dsn: "%env(MESSENGER_TRANSPORT_DSN)%"
@@ -39,8 +40,9 @@ framework:
                             name: "messenger-pulsar"
                             type: "Shared"
                             initial_position: "Earliest"
-                    retry_producer:
-                        compression_type: ZSTD
+                        retry:
+                            producer:
+                                compression_type: ZSTD
 
             send_password_reset_email_producer:
                 dsn: "%env(MESSENGER_TRANSPORT_DSN)%"
@@ -85,6 +87,9 @@ when@test:
                                 type: "Shared"
                                 # a message dispatched before the worker subscribes is still received
                                 initial_position: "Earliest"
+                            retry:
+                                producer:
+                                    compression_type: ZSTD
 
                 send_password_reset_email_producer:
                     options:

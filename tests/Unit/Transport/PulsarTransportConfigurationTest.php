@@ -47,12 +47,11 @@ final class PulsarTransportConfigurationTest extends TestCase
                 'topics' => [],
                 'receive_queue_size' => 1000,
                 'reconnect_policy' => ['status' => false, 'interval' => 3, 'limit' => 5],
-            ],
-            // filled in without being set, so the consumer knows its retry topic mode
-            'retry_producer' => [
-                'topic_mode' => PulsarTransportConfiguration::RETRY_TOPIC_MODE_DERIVED,
-                'compression_type' => 'NONE',
-                'max_reconnects' => 3,
+                // filled in without being set, so the consumer knows its retry topic mode
+                'retry' => [
+                    'topic_mode' => PulsarTransportConfiguration::RETRY_TOPIC_MODE_DERIVED,
+                    'producer' => ['compression_type' => 'NONE', 'max_reconnects' => 3],
+                ],
             ],
         ], $config);
     }
@@ -81,20 +80,19 @@ final class PulsarTransportConfigurationTest extends TestCase
             'receive_queue_size' => 1,
             'subscription' => ['name' => 'sub', 'type' => 'Key_Shared', 'initial_position' => 'Earliest'],
             'reconnect_policy' => ['status' => true, 'interval' => 0, 'limit' => 0],
+            'retry' => [
+                'topic_mode' => PulsarTransportConfiguration::RETRY_TOPIC_MODE_SAME,
+                'producer' => [
+                    'compression_type' => 'ZSTD',
+                    'initial_subscription_name' => 's',
+                    'max_reconnects' => 0,
+                ],
+            ],
         ];
 
-        $retryProducer = [
-            'topic_mode' => PulsarTransportConfiguration::RETRY_TOPIC_MODE_SAME,
-            'compression_type' => 'ZSTD',
-            'initial_subscription_name' => 's',
-            'max_reconnects' => 0,
-        ];
+        $config = PulsarTransportConfiguration::process(['consumer' => $consumer]);
 
-        $config = PulsarTransportConfiguration::process(
-            ['consumer' => $consumer, 'retry_producer' => $retryProducer]
-        );
-
-        self::assertEquals(['consumer' => $consumer, 'retry_producer' => $retryProducer], $config);
+        self::assertEquals(['consumer' => $consumer], $config);
     }
 
     public function testProcessAcceptsNullForAnOptionalString(): void
@@ -148,13 +146,16 @@ final class PulsarTransportConfigurationTest extends TestCase
             ],
             'Unrecognized option "unknown" under "options.producer"',
         ];
-        yield 'invalid retry_producer section' => [
+        yield 'invalid consumer.retry section' => [
             [
                 'producer' => ['topic' => self::TOPIC],
-                'consumer' => ['topic' => self::TOPIC, 'subscription' => self::SUBSCRIPTION],
-                'retry_producer' => ['unknown' => true],
+                'consumer' => [
+                    'topic' => self::TOPIC,
+                    'subscription' => self::SUBSCRIPTION,
+                    'retry' => ['unknown' => true],
+                ],
             ],
-            'Unrecognized option "unknown" under "options.retry_producer"',
+            'Unrecognized option "unknown" under "options.consumer.retry"',
         ];
         // the consumer's topic is valid (at the root), but the producer's topic is set twice
         yield 'topic rule of the producer' => [
@@ -182,19 +183,6 @@ final class PulsarTransportConfigurationTest extends TestCase
     }
 
     /**
-     * Nothing would read it: only a transport that consumes sends retries.
-     */
-    public function testProcessRejectsARetryProducerSectionWithoutConsumerSection(): void
-    {
-        $this->expectException(OptionsException::class);
-        $this->expectExceptionMessage('The "retry_producer" section requires "consumer"');
-
-        PulsarTransportConfiguration::process(
-            ['producer' => ['topic' => self::TOPIC], 'retry_producer' => ['max_reconnects' => 0]],
-        );
-    }
-
-    /**
      * @return iterable<string, array{array<mixed>, string}>
      */
     public static function invalidOptionsProvider(): iterable
@@ -202,9 +190,8 @@ final class PulsarTransportConfigurationTest extends TestCase
         $consumer = static fn (array $consumer): array => [
             'consumer' => $consumer + ['topic' => self::TOPIC, 'subscription' => self::SUBSCRIPTION],
         ];
-        $retryProducer = static fn (array $retryProducer): array => $consumer([]) + [
-            'retry_producer' => $retryProducer,
-        ];
+        $retry = static fn (array $retry): array => $consumer(['retry' => $retry]);
+        $retryProducer = static fn (array $retryProducer): array => $retry(['producer' => $retryProducer]);
 
         yield 'unknown root option' => [
             ['topic' => self::TOPIC, 'topci' => self::TOPIC],
@@ -267,8 +254,8 @@ final class PulsarTransportConfigurationTest extends TestCase
             'The value "Newest" is not allowed for path "options.consumer.subscription.initial_position"',
         ];
         yield 'invalid retry topic mode' => [
-            $retryProducer(['topic_mode' => 'other']),
-            'The value "other" is not allowed for path "options.retry_producer.topic_mode"',
+            $retry(['topic_mode' => 'other']),
+            'The value "other" is not allowed for path "options.consumer.retry.topic_mode"',
         ];
         yield 'zero receive queue size' => [
             $consumer(['receive_queue_size' => 0]),
@@ -290,25 +277,21 @@ final class PulsarTransportConfigurationTest extends TestCase
             ['consumer' => ['topics' => [5], 'subscription' => self::SUBSCRIPTION]],
             'Invalid value 5. Expected a string.',
         ];
-        yield 'retry_producer under consumer' => [
-            $consumer(['retry_producer' => []]),
-            'Unrecognized option "retry_producer" under "options.consumer"',
-        ];
-        yield 'topic in retry_producer' => [
+        yield 'topic in the retry producer' => [
             $retryProducer(['topic' => self::TOPIC]),
-            'Unrecognized option "topic" under "options.retry_producer"',
+            'Unrecognized option "topic" under "options.consumer.retry.producer"',
         ];
-        yield 'name in retry_producer' => [
+        yield 'name in the retry producer' => [
             $retryProducer(['name' => 'retry']),
-            'Unrecognized option "name" under "options.retry_producer"',
+            'Unrecognized option "name" under "options.consumer.retry.producer"',
         ];
-        yield 'invalid retry_producer compression type' => [
+        yield 'invalid compression type of the retry producer' => [
             $retryProducer(['compression_type' => 'LZ4']),
-            'The value "LZ4" is not allowed for path "options.retry_producer.compression_type"',
+            'The value "LZ4" is not allowed for path "options.consumer.retry.producer.compression_type"',
         ];
-        yield 'negative retry_producer max_reconnects' => [
+        yield 'negative max_reconnects of the retry producer' => [
             $retryProducer(['max_reconnects' => -1]),
-            'The value -1 is too small for path "options.retry_producer.max_reconnects"',
+            'The value -1 is too small for path "options.consumer.retry.producer.max_reconnects"',
         ];
     }
 
