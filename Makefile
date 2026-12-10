@@ -120,6 +120,8 @@ help:
 	@echo ''
 	@echo '  ${COLOR_ITEM}cache${COLOR_RESET}                  Rebuild Symfony cache'
 	@echo ''
+	@echo '  ${COLOR_ITEM}dump-reference${COLOR_RESET}         Print the reference of the Pulsar transport options, in color (needs pygmentize)'
+	@echo ''
 	@echo '${COLOR_SESSION}Quality targets:${COLOR_RESET}'
 	@echo '  ${COLOR_ITEM}requirements${COLOR_RESET}           Check the Composer platform requirements and the Symfony requirements'
 	@echo ''
@@ -238,7 +240,7 @@ pulsar-reset:
 	$(CMAKE) pulsar-provision
 
 # App targets:
-.PHONY: symfony php composer console dependency cache
+.PHONY: symfony php composer console dependency cache dump-reference
 
 symfony:
 	$(CMAKE) run cmd="symfony $(cmd)"
@@ -258,6 +260,9 @@ dependency:
 
 cache:
 	$(CMAKE) console cmd="cache:clear --env=${APP_ENV} --no-interaction"
+
+dump-reference:
+	$(CMAKE) console cmd="almt-labs:pulsar:config:dump-reference" 2>/dev/null | pygmentize -l yaml
 
 # Quality targets:
 .PHONY: requirements cs-fixer cs-fixer-fix stan stan-fix lint security check test
