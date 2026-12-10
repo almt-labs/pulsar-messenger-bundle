@@ -15,7 +15,7 @@ use Pulsar\ProducerOptions;
  * Owns the retry topic rule (`getRetryTopic()`), which `PulsarRetrySender` sends to and `ConsumerFactory` subscribes
  * to, and creates the producers that send failed messages to their retry topic, for `PulsarRetrySender::send()`.
  *
- * The settings come from the `consumer.retry` section (`topic_mode`, and `compression_type`, `max_reconnects` and
+ * The settings come from the `consumer.retry` section (`topic_mode`, and `compression_type`, `send_reconnect` and
  * `initial_subscription_name` in `producer`), not from the root `producer` section. It is optional: without it,
  * the retry topic is derived and the producers use the client defaults. The shared `connection` config applies in both
  * cases. The retry topic is given for each producer (it comes from `topic_mode`), so the section can't set a `topic`,

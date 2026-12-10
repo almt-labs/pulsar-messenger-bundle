@@ -75,7 +75,7 @@ final class PulsarSender implements SenderInterface
                     ...$logContext,
                     ...$this->getConnectionLogContext(),
                 ],
-                $this->producerFactory->getMaxReconnects(),
+                $this->producerFactory->getSendReconnect(),
             );
 
             $this->logger->info('Message published.', [

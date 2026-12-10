@@ -140,7 +140,7 @@ final class PulsarSenderTest extends PulsarIntegrationTestCase
             ->method('warning')
             ->with('Pulsar producer connection lost, reconnecting.');
 
-        $sender = $this->createSender(maxReconnects: 1, logger: $logger);
+        $sender = $this->createSender(maxAttempts: 1, logger: $logger);
 
         $firstSentEnvelope = $sender->send(new Envelope(new TestMessage('first')));
         $firstPulsarMessage = $this->pulsarClient->receive($this->pulsarConsumer);
@@ -175,14 +175,14 @@ final class PulsarSenderTest extends PulsarIntegrationTestCase
      */
     private function createSender(
         ?string $dsn = null,
-        int $maxReconnects = 0,
+        int $maxAttempts = 0,
         LoggerInterface $logger = new NullLogger(),
     ): PulsarSender {
         $options = [
             'topic' => $this->topic,
             'connection' => $this->getConnectionConfig(),
             'producer' => [
-                'max_reconnects' => $maxReconnects,
+                'send_reconnect' => ['max_attempts' => $maxAttempts],
                 // creates the subscription with the producer, so messages sent before the first receive are kept
                 'initial_subscription_name' => self::SUBSCRIPTION,
             ],

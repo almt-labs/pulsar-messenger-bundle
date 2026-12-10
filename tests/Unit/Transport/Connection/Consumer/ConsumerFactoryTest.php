@@ -36,7 +36,7 @@ final class ConsumerFactoryTest extends TestCase
                     'initial_position' => 'Latest',
                 ],
                 'receive_queue_size' => 500,
-                'reconnect_policy' => ['status' => true, 'interval' => 10, 'limit' => 0],
+                'receive_reconnect' => ['max_attempts' => 7, 'interval' => 10],
             ],
         ])->createOptions();
 
@@ -46,7 +46,7 @@ final class ConsumerFactoryTest extends TestCase
         self::assertSame((string) SubscriptionType::Failover, $options->getSubscriptionType());
         self::assertSame(InitialPosition::Latest(), $options->getSubscriptionInitialPosition());
         self::assertSame(500, $options->getReceiveQueueSize());
-        self::assertSame(['status' => true, 'interval' => 10, 'limit' => 0], $options->getReconnectPolicy());
+        self::assertSame(['status' => true, 'interval' => 10, 'limit' => 7], $options->getReconnectPolicy());
     }
 
     public function testCreateUsesTheDefaultsForTheOptionalConsumerConfig(): void
@@ -61,7 +61,7 @@ final class ConsumerFactoryTest extends TestCase
         self::assertSame((string) SubscriptionType::Shared, $options->getSubscriptionType());
         self::assertSame(InitialPosition::Earliest(), $options->getSubscriptionInitialPosition());
         self::assertSame(1000, $options->getReceiveQueueSize());
-        self::assertSame(['status' => false, 'interval' => 3, 'limit' => 5], $options->getReconnectPolicy());
+        self::assertSame(['status' => false, 'interval' => 1, 'limit' => 0], $options->getReconnectPolicy());
     }
 
     /**

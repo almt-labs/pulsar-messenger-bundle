@@ -26,17 +26,21 @@ use Symfony\Component\Config\Definition\Processor;
  * `producer` is filled in whenever the root `topic` is set, so a transport with only a topic can send, and
  * `consumer.retry` whenever `consumer` is set, so a consumer without it still knows its retry topic mode.
  *
+ * @phpstan-type PulsarReconnectConfig array{
+ *     max_attempts: int,
+ *     interval: int,
+ * }
  * @phpstan-type PulsarProducerConfig array{
  *     name?: ?string,
  *     topic?: ?string,
  *     compression_type: string,
  *     initial_subscription_name?: ?string,
- *     max_reconnects: int,
+ *     send_reconnect: PulsarReconnectConfig,
  * }
  * @phpstan-type PulsarRetryProducerConfig array{
  *     compression_type: string,
  *     initial_subscription_name?: ?string,
- *     max_reconnects: int,
+ *     send_reconnect: PulsarReconnectConfig,
  * }
  * @phpstan-type PulsarRetryConfig array{
  *     topic_mode: string,
@@ -53,11 +57,7 @@ use Symfony\Component\Config\Definition\Processor;
  *     topics: list<string>,
  *     receive_queue_size: int,
  *     subscription: PulsarSubscriptionConfig,
- *     reconnect_policy: array{
- *         status: bool,
- *         interval: int,
- *         limit: int,
- *     },
+ *     receive_reconnect: PulsarReconnectConfig,
  *     retry: PulsarRetryConfig,
  * }
  * @phpstan-type PulsarTlsConfig array{
@@ -155,7 +155,10 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
             ->info('Shared by the producer, the consumer and the retry producers.')
             ->children()
                 ->integerNode('connect_timeout')
-                    ->info('In seconds.')
+                    ->info(
+                        'How many seconds to wait for a connection to the broker to open, on each connect and '
+                        .'reconnect. It doesn\'t limit how long a send or a receive takes.'
+                    )
                     ->min(1)
                     ->defaultValue(10)
                 ->end()
@@ -281,25 +284,12 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
                         ->end()
                     ->end()
                 ->end()
-                ->arrayNode('reconnect_policy')
-                    ->addDefaultsIfNotSet()
-                    ->children()
-                        ->booleanNode('status')
-                            ->info('Whether to reconnect when the connection drops while receiving messages.')
-                            ->defaultFalse()
-                        ->end()
-                        ->integerNode('interval')
-                            ->info('Seconds between two attempts. 0 means 5 seconds.')
-                            ->min(0)
-                            ->defaultValue(3)
-                        ->end()
-                        ->integerNode('limit')
-                            ->info('How many attempts before failing. 0 means no limit.')
-                            ->min(0)
-                            ->defaultValue(5)
-                        ->end()
-                    ->end()
-                ->end()
+                ->append(self::reconnectNode(
+                    'receive_reconnect',
+                    'Reconnects when the connection is lost while receiving, but not while acknowledging.',
+                    maxAttempts: 0,
+                    interval: 1,
+                ))
                 ->append(self::retryNode())
             ->end()
             ->validate()
@@ -371,12 +361,45 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
             ->append(self::stringNode('initial_subscription_name')
                 ->info('Creates this subscription with the producer, so no message is lost before a consumer.')
             )
-            ->integerNode('max_reconnects')
-                ->info('Reconnects and sends again when the connection is lost: 0 fails at once.')
-                ->min(0)
-                ->defaultValue(3)
+            ->append(self::reconnectNode(
+                'send_reconnect',
+                'Reconnects and sends again when the connection is lost while sending.',
+                maxAttempts: 3,
+                interval: 1,
+            ))
+        ;
+    }
+
+    /**
+     * The section that says how a connection that was lost is opened again, with the given defaults. Every side has one
+     * with the same options.
+     */
+    private static function reconnectNode(
+        string $name,
+        string $info,
+        int $maxAttempts,
+        int $interval,
+    ): ArrayNodeDefinition {
+        $node = new ArrayNodeDefinition($name);
+
+        $node
+            ->info($info)
+            ->addDefaultsIfNotSet()
+            ->children()
+                ->integerNode('max_attempts')
+                    ->info('How many times to reconnect before failing. 0 never reconnects.')
+                    ->min(0)
+                    ->defaultValue($maxAttempts)
+                ->end()
+                ->integerNode('interval')
+                    ->info('Seconds to wait between two attempts. The first one is immediate.')
+                    ->min(1)
+                    ->defaultValue($interval)
+                ->end()
             ->end()
         ;
+
+        return $node;
     }
 
     /**

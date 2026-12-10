@@ -30,7 +30,11 @@ final class PulsarTransportConfigurationTest extends TestCase
                 'tls' => ['verify_peer' => true, 'verify_host' => true],
                 'connect_timeout' => 10,
             ],
-            'producer' => ['topic' => self::TOPIC, 'compression_type' => 'NONE', 'max_reconnects' => 3],
+            'producer' => [
+                'topic' => self::TOPIC,
+                'compression_type' => 'NONE',
+                'send_reconnect' => ['max_attempts' => 3, 'interval' => 1],
+            ],
         ], $config);
     }
 
@@ -46,11 +50,14 @@ final class PulsarTransportConfigurationTest extends TestCase
                 'subscription' => ['name' => 'sub', 'type' => 'Shared', 'initial_position' => 'Earliest'],
                 'topics' => [],
                 'receive_queue_size' => 1000,
-                'reconnect_policy' => ['status' => false, 'interval' => 3, 'limit' => 5],
+                'receive_reconnect' => ['max_attempts' => 0, 'interval' => 1],
                 // filled in without being set, so the consumer knows its retry topic mode
                 'retry' => [
                     'topic_mode' => PulsarTransportConfiguration::RETRY_TOPIC_MODE_DERIVED,
-                    'producer' => ['compression_type' => 'NONE', 'max_reconnects' => 3],
+                    'producer' => [
+                        'compression_type' => 'NONE',
+                        'send_reconnect' => ['max_attempts' => 3, 'interval' => 1],
+                    ],
                 ],
             ],
         ], $config);
@@ -66,7 +73,10 @@ final class PulsarTransportConfigurationTest extends TestCase
         self::assertEquals(
             [
                 'topic' => self::TOPIC,
-                'producer' => ['compression_type' => 'NONE', 'max_reconnects' => 3],
+                'producer' => [
+                    'compression_type' => 'NONE',
+                    'send_reconnect' => ['max_attempts' => 3, 'interval' => 1],
+                ],
             ],
             PulsarTransportConfiguration::process(['topic' => self::TOPIC]),
         );
@@ -79,13 +89,13 @@ final class PulsarTransportConfigurationTest extends TestCase
             'topics' => [self::TOPIC, 'persistent://public/default/b'],
             'receive_queue_size' => 1,
             'subscription' => ['name' => 'sub', 'type' => 'Key_Shared', 'initial_position' => 'Latest'],
-            'reconnect_policy' => ['status' => true, 'interval' => 0, 'limit' => 0],
+            'receive_reconnect' => ['max_attempts' => 7, 'interval' => 10],
             'retry' => [
                 'topic_mode' => PulsarTransportConfiguration::RETRY_TOPIC_MODE_SAME,
                 'producer' => [
                     'compression_type' => 'ZSTD',
                     'initial_subscription_name' => 's',
-                    'max_reconnects' => 0,
+                    'send_reconnect' => ['max_attempts' => 0, 'interval' => 5],
                 ],
             ],
         ];
@@ -265,9 +275,13 @@ final class PulsarTransportConfigurationTest extends TestCase
             $consumer(['receive_queue_size' => -1]),
             'The value -1 is too small for path "options.consumer.receive_queue_size"',
         ];
-        yield 'negative reconnect interval' => [
-            $consumer(['reconnect_policy' => ['interval' => -1]]),
-            'The value -1 is too small for path "options.consumer.reconnect_policy.interval"',
+        yield 'zero receive_reconnect interval' => [
+            $consumer(['receive_reconnect' => ['interval' => 0]]),
+            'The value 0 is too small for path "options.consumer.receive_reconnect.interval"',
+        ];
+        yield 'negative receive_reconnect max_attempts' => [
+            $consumer(['receive_reconnect' => ['max_attempts' => -1]]),
+            'The value -1 is too small for path "options.consumer.receive_reconnect.max_attempts"',
         ];
         yield 'topic and topics' => [
             $consumer(['topics' => [self::TOPIC]]),
@@ -289,9 +303,9 @@ final class PulsarTransportConfigurationTest extends TestCase
             $retryProducer(['compression_type' => 'LZ4']),
             'The value "LZ4" is not allowed for path "options.consumer.retry.producer.compression_type"',
         ];
-        yield 'negative max_reconnects of the retry producer' => [
-            $retryProducer(['max_reconnects' => -1]),
-            'The value -1 is too small for path "options.consumer.retry.producer.max_reconnects"',
+        yield 'negative send_reconnect max_attempts of the retry producer' => [
+            $retryProducer(['send_reconnect' => ['max_attempts' => -1]]),
+            'The value -1 is too small for path "options.consumer.retry.producer.send_reconnect.max_attempts"',
         ];
     }
 
@@ -336,9 +350,9 @@ final class PulsarTransportConfigurationTest extends TestCase
             ['producer' => ['topic' => self::TOPIC, 'name' => true]],
             'Invalid configuration for path "options.producer.name": Invalid value true. Expected a string.',
         ];
-        yield 'negative max_reconnects' => [
-            ['producer' => ['topic' => self::TOPIC, 'max_reconnects' => -1]],
-            'The value -1 is too small for path "options.producer.max_reconnects"',
+        yield 'negative send_reconnect max_attempts' => [
+            ['producer' => ['topic' => self::TOPIC, 'send_reconnect' => ['max_attempts' => -1]]],
+            'The value -1 is too small for path "options.producer.send_reconnect.max_attempts"',
         ];
     }
 

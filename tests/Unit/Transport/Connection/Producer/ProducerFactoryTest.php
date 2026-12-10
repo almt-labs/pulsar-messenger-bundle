@@ -53,20 +53,23 @@ final class ProducerFactoryTest extends TestCase
         self::assertSame($expected, $this->createFactory(['producer' => $producerConfig])->getCompressionType());
     }
 
-    public function testGetMaxReconnectsDefaultsToThree(): void
+    public function testGetSendReconnectHasDefaults(): void
     {
         $factory = $this->createFactory(['producer' => ['topic' => 'persistent://public/default/a']]);
 
-        self::assertSame(3, $factory->getMaxReconnects());
+        self::assertSame(['max_attempts' => 3, 'interval' => 1], $factory->getSendReconnect());
     }
 
-    public function testGetMaxReconnectsUsesTheProducerConfig(): void
+    public function testGetSendReconnectUsesTheProducerConfig(): void
     {
         $factory = $this->createFactory([
-            'producer' => ['topic' => 'persistent://public/default/a', 'max_reconnects' => 0],
+            'producer' => [
+                'topic' => 'persistent://public/default/a',
+                'send_reconnect' => ['max_attempts' => 0, 'interval' => 5],
+            ],
         ]);
 
-        self::assertSame(0, $factory->getMaxReconnects());
+        self::assertSame(['max_attempts' => 0, 'interval' => 5], $factory->getSendReconnect());
     }
 
     public function testGetTopicFallsBackToTheRootTopic(): void
@@ -83,7 +86,7 @@ final class ProducerFactoryTest extends TestCase
         self::assertSame(['persistent://public/default/a'], $factory->createOptions()->getTopics());
         self::assertNull($factory->getName());
         self::assertSame(CompressionType::NONE_VALUE, $factory->getCompressionType());
-        self::assertSame(3, $factory->getMaxReconnects());
+        self::assertSame(['max_attempts' => 3, 'interval' => 1], $factory->getSendReconnect());
     }
 
     /**

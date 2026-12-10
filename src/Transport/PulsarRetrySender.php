@@ -102,7 +102,7 @@ final class PulsarRetrySender implements SenderInterface
                 fn (): string => $this->getRetryProducerConnection($retryTopic)->send($outgoingMessage),
                 fn () => $this->closeRetryProducerConnection($retryTopic),
                 [...$logContext],
-                $this->retryProducerFactory->getMaxReconnects(),
+                $this->retryProducerFactory->getSendReconnect(),
             );
 
             $this->logger->info('Message sent to retry.', [

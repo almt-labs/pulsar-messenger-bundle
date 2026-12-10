@@ -107,7 +107,7 @@ final class PulsarSenderTest extends TestCase
     }
 
     /**
-     * Sleeps about 1.5 seconds: the second and third reconnects wait before connecting again.
+     * Sleeps about 2 seconds: the second and third reconnects wait before connecting again.
      */
     public function testSendGivesUpAfterThreeReconnects(): void
     {
@@ -129,10 +129,10 @@ final class PulsarSenderTest extends TestCase
         }
     }
 
-    public function testSendDoesNotReconnectWhenMaxReconnectsIsZero(): void
+    public function testSendDoesNotReconnectWhenMaxAttemptsIsZero(): void
     {
         $this->producerFactory = $this->createProducerFactory([
-            'producer' => ['topic' => self::TOPIC, 'max_reconnects' => 0],
+            'producer' => ['topic' => self::TOPIC, 'send_reconnect' => ['max_attempts' => 0]],
         ]);
 
         $previous = new IOException('Broken pipe');

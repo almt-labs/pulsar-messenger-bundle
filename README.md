@@ -85,7 +85,7 @@ php bin/console almt-labs:pulsar:config:dump-reference
 | Option | Default | Description |
 |---|---|---|
 | `topic` | | Topic of both sides |
-| `connection.connect_timeout` | `10` | In seconds. How long the producer, the consumer and the retry producers wait to open their connection to the broker that serves the topic, on each connect and reconnect. |
+| `connection.connect_timeout` | `10` | How many seconds the producer, the consumer and the retry producers wait for their connection to the broker that serves the topic to open, on each connect and reconnect. It doesn't limit how long a send or a receive takes |
 | `connection.jwt_token` | | JWT used to authenticate |
 | `connection.proxy_url` | | The proxy to reach the topic's broker through, for example `pulsar://proxy:6650`. The DSN's host is still contacted first |
 | `connection.tls.cert` / `key` / `cacert` | | Paths to the client certificate, its key and the CA certificates. Requires a `pulsar+ssl://` DSN, and the files must exist |
@@ -94,20 +94,21 @@ php bin/console almt-labs:pulsar:config:dump-reference
 | `producer.topic` | | Set it here or at the root, not in both |
 | `producer.compression_type` | `NONE` | `NONE`, `ZLIB` or `ZSTD` |
 | `producer.initial_subscription_name` | | Creates this subscription with the producer, so no message is lost before a consumer subscribes |
-| `producer.max_reconnects` | `3` | Reconnects when the connection is lost while sending; `0` fails at once. See [Sending](#sending) |
+| `producer.send_reconnect.max_attempts` | `3` | How many times to reconnect and send again when the connection is lost while sending; `0` never reconnects. See [Sending](#sending) |
+| `producer.send_reconnect.interval` | `1` | Seconds to wait between two attempts. The first one is immediate |
 | `consumer.name` | | Identifies the consumer in the broker's stats. Several workers can use the same name. Unset, the client generates a random one |
 | `consumer.topic` / `consumer.topics` | | One topic, or a list. Set one of them, or the root `topic` |
 | `consumer.subscription.name` | | Required. The name of the group of workers that reads the topic. Workers of the same group share the messages, and each group gets its own copy of every message |
 | `consumer.subscription.type` | `Shared` | How the subscription's workers split the messages. `Shared`: each message goes to any of them. `Key_Shared`: messages with the same key go to the same worker. `Failover`: one worker gets them all, and another takes over if it stops. `Exclusive`: only one worker can connect. `Failover` and `Exclusive` ignore delays, retry delays included |
 | `consumer.subscription.initial_position` | `Earliest` | Where a new subscription starts: `Earliest` also reads the messages already in the topic, `Latest` only the ones sent from then on. It has no effect once the subscription exists |
 | `consumer.receive_queue_size` | `1000` | How many messages of each topic a worker receives ahead. Other workers can't handle them meanwhile, so lower it when the handlers are slow |
-| `consumer.reconnect_policy.status` | `false` | Reconnect the consumer when the connection drops while it receives messages. It doesn't apply to acknowledging: a failed ack closes the connection, the worker gets a `TransportException`, and the broker delivers the message again |
-| `consumer.reconnect_policy.interval` | `3` | Seconds between two attempts. `0` means 5 seconds |
-| `consumer.reconnect_policy.limit` | `5` | How many attempts before failing. `0` means no limit |
+| `consumer.receive_reconnect.max_attempts` | `0` | How many times to reconnect when the connection is lost while receiving messages; `0` never reconnects. It doesn't apply to acknowledging: a failed ack closes the connection, the worker gets a `TransportException`, and the broker delivers the message again |
+| `consumer.receive_reconnect.interval` | `1` | Seconds to wait between two attempts. The first one is immediate |
 | `consumer.retry.topic_mode` | `derived` | `derived` or `same`. See [Retries](#retries) |
 | `consumer.retry.producer.compression_type` | `NONE` | `NONE`, `ZLIB` or `ZSTD` |
 | `consumer.retry.producer.initial_subscription_name` | | Creates this subscription with the retry producer, so no retry is lost before a consumer subscribes to the retry topic |
-| `consumer.retry.producer.max_reconnects` | `3` | Reconnects when the connection is lost while sending a retry; `0` fails at once. See [Retries](#retries) |
+| `consumer.retry.producer.send_reconnect.max_attempts` | `3` | How many times to reconnect and send again when the connection is lost while sending a retry; `0` never reconnects. See [Retries](#retries) |
+| `consumer.retry.producer.send_reconnect.interval` | `1` | Seconds to wait between two attempts. The first one is immediate |
 
 ## Sending
 
@@ -147,10 +148,10 @@ $bus->dispatch(new PlaceOrder($orderId), [
   to `Shared` and `Key_Shared` subscriptions: other subscription types receive the message immediately.
 
 If the send fails because the connection to the broker is lost (an idle connection closed by the broker, a broker
-restart, a network error), the transport reconnects and sends the message again, up to `producer.max_reconnects`
-times (3 by default): first at once, then after about 500 ms, 1 s, 2 s and so on, at most 5 s apart. If every attempt
-fails, or the send fails for another reason, the transport throws Messenger's `TransportException`. Each attempt can
-wait up to `connection.connect_timeout` when the broker can't be reached, so lower `max_reconnects` (or set it to
+restart, a network error), the transport reconnects and sends the message again, up to
+`producer.send_reconnect.max_attempts` times (3 by default): first at once, then every `producer.send_reconnect.interval`
+seconds (1 by default). If every attempt fails, or the send fails for another reason, the transport throws Messenger's `TransportException`. Each attempt can
+wait up to `connection.connect_timeout` when the broker can't be reached, so lower `max_attempts` (or set it to
 `0`) when a slow failure is worse than a failed send, as in a web request. A send that reached the broker before the
 connection was lost can be published twice: use `MessageSequenceIdStamp` with deduplication to discard the duplicate.
 
@@ -201,7 +202,7 @@ immediately.
 The retry producers use the `connection` section and the optional `consumer.retry.producer` section, not the root
 `producer`, so a transport that sends and consumes can configure each side separately. When the connection to the broker is lost,
 they reconnect and publish the retry again, the same way as [when sending](#sending), up to
-`consumer.retry.producer.max_reconnects` times (3 by default). They have no name option: the client gives each one
+`consumer.retry.producer.send_reconnect.max_attempts` times (3 by default). They have no name option: the client gives each one
 a random name, so any number of workers can send retries to the same retry topic. Pulsar allows only one connected
 producer per name and topic, and a fixed name only helps deduplication, which doesn't apply to retries.
 

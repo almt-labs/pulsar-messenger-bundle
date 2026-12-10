@@ -18,6 +18,7 @@ use Pulsar\Proto\CompressionType;
  *
  * @phpstan-import-type PulsarConfig from PulsarTransportConfiguration
  * @phpstan-import-type PulsarProducerConfig from PulsarTransportConfiguration
+ * @phpstan-import-type PulsarReconnectConfig from PulsarTransportConfiguration
  */
 class ProducerFactory
 {
@@ -80,13 +81,15 @@ class ProducerFactory
     }
 
     /**
-     * How many times a send reconnects when the connection is lost (see `ProducerReconnector`).
+     * How a send reconnects when the connection is lost (see `ProducerReconnector`).
+     *
+     * @return PulsarReconnectConfig
      *
      * @throws OptionsException
      */
-    public function getMaxReconnects(): int
+    public function getSendReconnect(): array
     {
-        return $this->getProducerConfig()['max_reconnects'];
+        return $this->getProducerConfig()['send_reconnect'];
     }
 
     /**

@@ -81,7 +81,14 @@ class ConsumerFactory
 
         $consumerOptions->setReceiveQueueSize($this->getConsumerConfig()['receive_queue_size']);
 
-        $consumerOptions->setReconnectPolicy(...$this->getConsumerConfig()['reconnect_policy']);
+        $reconnectConfig = $this->getConsumerConfig()['receive_reconnect'];
+
+        // for the client, a limit of 0 means no limit, so 0 attempts turns the reconnection off instead
+        $consumerOptions->setReconnectPolicy(
+            status: $reconnectConfig['max_attempts'] > 0,
+            interval: $reconnectConfig['interval'],
+            limit: $reconnectConfig['max_attempts'],
+        );
 
         return $consumerOptions;
     }

@@ -25,7 +25,7 @@ final class ProducerReconnectorTest extends TestCase
                 ++$drops;
             },
             [],
-            3,
+            ['max_attempts' => 3, 'interval' => 1],
         );
 
         self::assertSame('1:2:0', $result);
@@ -57,7 +57,7 @@ final class ProducerReconnectorTest extends TestCase
                 ++$drops;
             },
             [],
-            3,
+            ['max_attempts' => 3, 'interval' => 1],
         );
 
         self::assertSame('1:2:0', $result);
@@ -80,7 +80,7 @@ final class ProducerReconnectorTest extends TestCase
             static function (): void {
             },
             [],
-            3,
+            ['max_attempts' => 3, 'interval' => 1],
         );
 
         self::assertSame('1:2:0', $result);
@@ -89,15 +89,15 @@ final class ProducerReconnectorTest extends TestCase
     /**
      * @return iterable<string, array{int}>
      */
-    public static function maxReconnectsProvider(): iterable
+    public static function maxAttemptsProvider(): iterable
     {
         yield 'no reconnect' => [0];
         // a single reconnect is immediate, so the test doesn't sleep
         yield 'one reconnect' => [1];
     }
 
-    #[DataProvider('maxReconnectsProvider')]
-    public function testSendGivesUpAfterTheMaxReconnects(int $maxReconnects): void
+    #[DataProvider('maxAttemptsProvider')]
+    public function testSendGivesUpAfterTheMaxAttempts(int $maxAttempts): void
     {
         $previous = new IOException('Broken pipe');
         $calls = 0;
@@ -114,14 +114,42 @@ final class ProducerReconnectorTest extends TestCase
                     ++$drops;
                 },
                 [],
-                $maxReconnects,
+                ['max_attempts' => $maxAttempts, 'interval' => 1],
             );
         } catch (IOException $exception) {
             self::assertSame($previous, $exception);
         }
 
-        self::assertSame($maxReconnects + 1, $calls);
-        self::assertSame($maxReconnects, $drops);
+        self::assertSame($maxAttempts + 1, $calls);
+        self::assertSame($maxAttempts, $drops);
+    }
+
+    public function testSendReconnectsAtOnceThenWaitsTheIntervalBetweenAttempts(): void
+    {
+        $intervals = [];
+        $logger = $this->createStub(LoggerInterface::class);
+        $logger->method('warning')->willReturnCallback(
+            static function (string|\Stringable $message, array $context = []) use (&$intervals): void {
+                $intervals[] = $context['reconnection_interval'];
+            }
+        );
+
+        $start = microtime(true);
+
+        try {
+            $this->createReconnector($logger)->send(
+                static fn (): never => throw new IOException('Broken pipe'),
+                static function (): void {
+                },
+                [],
+                ['max_attempts' => 2, 'interval' => 1],
+            );
+        } catch (IOException) {
+            // expected once the attempts are used up
+        }
+
+        self::assertSame([0, 1], $intervals);
+        self::assertEqualsWithDelta(1.0, microtime(true) - $start, 0.5);
     }
 
     public function testSendDoesNotReconnectAfterAnErrorThatIsNotALostConnection(): void
@@ -141,7 +169,7 @@ final class ProducerReconnectorTest extends TestCase
                     ++$drops;
                 },
                 [],
-                3,
+                ['max_attempts' => 3, 'interval' => 1],
             );
         } catch (RuntimeException $exception) {
             self::assertSame($previous, $exception);

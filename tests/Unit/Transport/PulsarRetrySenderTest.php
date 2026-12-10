@@ -99,13 +99,13 @@ final class PulsarRetrySenderTest extends TestCase
         self::assertSame('1:3:0', $envelope->last(TransportMessageIdStamp::class)?->getId());
     }
 
-    public function testSendDoesNotReconnectWhenRetryProducerMaxReconnectsIsZero(): void
+    public function testSendDoesNotReconnectWhenRetryProducerMaxAttemptsIsZero(): void
     {
         $this->createFactories([
             'consumer' => [
                 'topic' => self::TOPIC,
                 'subscription' => ['name' => 'sub'],
-                'retry' => ['producer' => ['max_reconnects' => 0]],
+                'retry' => ['producer' => ['send_reconnect' => ['max_attempts' => 0]]],
             ],
         ]);
 
@@ -176,7 +176,7 @@ final class PulsarRetrySenderTest extends TestCase
     }
 
     /**
-     * Only `createForTopic()` is mocked, so `getRetryTopic()` and `getMaxReconnects()` read the given config.
+     * Only `createForTopic()` is mocked, so `getRetryTopic()` and `getSendReconnect()` read the given config.
      *
      * @param array<mixed> $config
      */
