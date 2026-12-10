@@ -160,15 +160,24 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
                     ->defaultValue(10)
                 ->end()
                 ->append(self::stringNode('jwt_token')->info('JWT used to authenticate.'))
-                ->append(self::stringNode('proxy_url')->example('pulsar://proxy:6650'))
+                ->append(self::stringNode('proxy_url')
+                    ->info('The proxy to reach the topic\'s broker through. The DSN\'s host is still contacted first.')
+                    ->example('pulsar://proxy:6650')
+                )
                 ->arrayNode('tls')
                     ->info('Requires a pulsar+ssl:// DSN. The files must exist.')
                     ->children()
                         ->append(self::stringNode('cert')->info('Path to the client certificate.'))
                         ->append(self::stringNode('key')->info('Path to the client private key.'))
                         ->append(self::stringNode('cacert')->info('Path to the trusted CA certificates.'))
-                        ->booleanNode('verify_peer')->defaultTrue()->end()
-                        ->booleanNode('verify_host')->defaultTrue()->end()
+                        ->booleanNode('verify_peer')
+                            ->info('Check that a trusted CA issued the broker\'s certificate.')
+                            ->defaultTrue()
+                        ->end()
+                        ->booleanNode('verify_host')
+                            ->info('Check that the broker\'s certificate is for its host name.')
+                            ->defaultTrue()
+                        ->end()
                     ->end()
                 ->end()
             ->end()
@@ -185,9 +194,14 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
             ->info('Optional when the topic is set at the root: without it, messages are sent with the defaults.')
             ->children()
                 ->append(self::stringNode('name')
-                    ->info('Must be unique per topic: leave it unset when several processes send to the topic.')
+                    ->info(
+                        'Identifies the producer in the broker\'s stats. Only one connected producer per topic can use '
+                        .'a name, so leave it unset (random) when several processes send. Required to deduplicate '
+                        .'messages.'
+                    )
                 )
                 ->append(self::stringNode('topic')
+                    ->info('Set it here or at the root, not in both.')
                     ->example(self::EXAMPLE_TOPIC)
                     ->cannotBeEmpty()
                 )
@@ -205,13 +219,19 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
         $node
             ->info('Required to consume.')
             ->children()
-                ->append(self::stringNode('name'))
+                ->append(self::stringNode('name')
+                    ->info(
+                        'Identifies the consumer in the broker\'s stats. Several workers can use the same name. '
+                        .'Unset, it is random.'
+                    )
+                )
                 ->append(self::stringNode('topic')
-                    ->info('Set "topic" or "topics", not both.')
+                    ->info('To read a single topic. Set here, in "topics", or "topic" at the root: only one of them.')
                     ->example(self::EXAMPLE_TOPIC)
                     ->cannotBeEmpty()
                 )
                 ->arrayNode('topics')
+                    ->info('To read several topics. Set here, in "topic", or "topic" at the root: only one of them.')
                     ->example(['persistent://public/default/a', 'persistent://public/default/b'])
                     ->scalarPrototype()
                         ->cannotBeEmpty()
@@ -222,30 +242,62 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
                     ->end()
                 ->end()
                 ->integerNode('receive_queue_size')
+                    ->info(
+                        'How many messages of each topic a worker receives ahead. Other workers can\'t handle them '
+                        .'meanwhile, so lower it when the handlers are slow.'
+                    )
                     ->min(1)
                     ->defaultValue(1000)
                 ->end()
                 ->arrayNode('subscription')
                     ->isRequired()
                     ->children()
-                        ->append(self::stringNode('name')->isRequired()->cannotBeEmpty())
+                        ->append(self::stringNode('name')
+                            ->info(
+                                'The name of the group of workers that reads the topic. Workers of the same group '
+                                .'share the messages, and each group gets its own copy of every message.'
+                            )
+                            ->isRequired()
+                            ->cannotBeEmpty()
+                        )
                         ->enumNode('type')
-                            ->info('Delayed messages, retries included, are delivered later only with "Shared".')
+                            ->info(
+                                'How the subscription\'s workers split the messages. "Shared": each message goes '
+                                .'to any of them. "Key_Shared": messages with the same key go to the same worker. '
+                                .'"Failover": one worker gets them all, and another takes over if it stops. '
+                                .'"Exclusive": only one worker can connect. "Failover" and "Exclusive" ignore '
+                                .'delays, retry delays included.'
+                            )
                             ->values(self::SUBSCRIPTION_TYPES)
                             ->defaultValue('Shared')
                         ->end()
                         ->enumNode('initial_position')
+                            ->info(
+                                'Where a new subscription starts: "Earliest" also reads the messages already in the '
+                                .'topic, "Latest" only the ones sent from then on.'
+                            )
                             ->values(self::INITIAL_POSITIONS)
-                            ->defaultValue('Latest')
+                            ->defaultValue('Earliest')
                         ->end()
                     ->end()
                 ->end()
                 ->arrayNode('reconnect_policy')
                     ->addDefaultsIfNotSet()
                     ->children()
-                        ->booleanNode('status')->defaultFalse()->end()
-                        ->integerNode('interval')->info('In seconds.')->min(0)->defaultValue(3)->end()
-                        ->integerNode('limit')->min(0)->defaultValue(5)->end()
+                        ->booleanNode('status')
+                            ->info('Whether to reconnect when the connection drops while receiving messages.')
+                            ->defaultFalse()
+                        ->end()
+                        ->integerNode('interval')
+                            ->info('Seconds between two attempts. 0 means 5 seconds.')
+                            ->min(0)
+                            ->defaultValue(3)
+                        ->end()
+                        ->integerNode('limit')
+                            ->info('How many attempts before failing. 0 means no limit.')
+                            ->min(0)
+                            ->defaultValue(5)
+                        ->end()
                     ->end()
                 ->end()
                 ->append(self::retryNode())

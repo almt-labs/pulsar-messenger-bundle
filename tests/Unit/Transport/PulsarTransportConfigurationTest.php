@@ -43,7 +43,7 @@ final class PulsarTransportConfigurationTest extends TestCase
         self::assertSame([
             'consumer' => [
                 'topic' => self::TOPIC,
-                'subscription' => ['name' => 'sub', 'type' => 'Shared', 'initial_position' => 'Latest'],
+                'subscription' => ['name' => 'sub', 'type' => 'Shared', 'initial_position' => 'Earliest'],
                 'topics' => [],
                 'receive_queue_size' => 1000,
                 'reconnect_policy' => ['status' => false, 'interval' => 3, 'limit' => 5],
@@ -78,7 +78,7 @@ final class PulsarTransportConfigurationTest extends TestCase
             'name' => 'consumer-1',
             'topics' => [self::TOPIC, 'persistent://public/default/b'],
             'receive_queue_size' => 1,
-            'subscription' => ['name' => 'sub', 'type' => 'Key_Shared', 'initial_position' => 'Earliest'],
+            'subscription' => ['name' => 'sub', 'type' => 'Key_Shared', 'initial_position' => 'Latest'],
             'reconnect_policy' => ['status' => true, 'interval' => 0, 'limit' => 0],
             'retry' => [
                 'topic_mode' => PulsarTransportConfiguration::RETRY_TOPIC_MODE_SAME,
