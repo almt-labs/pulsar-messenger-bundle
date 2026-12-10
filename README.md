@@ -164,6 +164,9 @@ php bin/console messenger:consume orders
 The worker acknowledges a message once it is handled. If the worker stops or loses its connection before that, the
 broker delivers the message again, so handlers should be idempotent (at-least-once delivery).
 
+When a worker stops, it waits 300 ms before it closes its connections, so that the broker receives its last
+acknowledgements. A worker that is killed (`SIGKILL`) can't wait, so its last messages may be delivered again.
+
 ### Consuming only some topics
 
 A transport that consumes several topics (`consumer.topics`) can be limited to some of them with `--queues`. Each
