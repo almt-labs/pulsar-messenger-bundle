@@ -32,11 +32,32 @@ class PublishSendPasswordResetEmailCommand extends Command
             'Email address of the user who requested the password reset',
         );
         $this->addOption(
-            'count',
-            'c',
+            'amount',
+            'a',
             InputOption::VALUE_REQUIRED,
             'Number of messages to publish',
             '1',
+        );
+        $this->addOption(
+            'publish-sleep',
+            's',
+            InputOption::VALUE_REQUIRED,
+            'Seconds the command sleeps after publishing each message (e.g. 0.5)',
+            '0',
+        );
+        $this->addOption(
+            'handler-sleep',
+            null,
+            InputOption::VALUE_REQUIRED,
+            'Seconds the handler sleeps on each attempt (e.g. 0.5)',
+            '0',
+        );
+        $this->addOption(
+            'handler-failure-percentage',
+            null,
+            InputOption::VALUE_REQUIRED,
+            'Chance that each attempt to handle a message fails, from 0 (never) to 100 (always)',
+            '0',
         );
     }
 
@@ -54,28 +75,74 @@ class PublishSendPasswordResetEmailCommand extends Command
             return Command::INVALID;
         }
 
-        $count = filter_var($input->getOption('count'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $amount = filter_var($input->getOption('amount'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 
-        if (false === $count) {
-            $io->error('The --count option must be a positive integer.');
+        if (false === $amount) {
+            $io->error('The --amount option must be a positive integer.');
 
             return Command::INVALID;
         }
 
-        for ($i = 1; $i <= $count; ++$i) {
-            $recipient = 1 === $count ? $email : self::numberEmail($email, $i);
+        $publishSleep = filter_var(
+            $input->getOption('publish-sleep'),
+            FILTER_VALIDATE_FLOAT,
+            ['options' => ['min_range' => 0]],
+        );
 
-            // Key by email so every reset request of the same user goes to the same partition, in order.
-            $this->bus->dispatch(new SendPasswordResetEmail($recipient), [new MessageKeyStamp($recipient)]);
+        if (false === $publishSleep) {
+            $io->error('The --publish-sleep option must be a number of seconds, 0 or more.');
 
-            $io->writeln(sprintf('Published for "%s".', $recipient), OutputInterface::VERBOSITY_VERBOSE);
+            return Command::INVALID;
         }
 
-        $io->success(1 === $count
+        $handlerSleep = filter_var(
+            $input->getOption('handler-sleep'),
+            FILTER_VALIDATE_FLOAT,
+            ['options' => ['min_range' => 0]],
+        );
+
+        if (false === $handlerSleep) {
+            $io->error('The --handler-sleep option must be a number of seconds, 0 or more.');
+
+            return Command::INVALID;
+        }
+
+        $handlerFailurePercentage = filter_var(
+            $input->getOption('handler-failure-percentage'),
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 0, 'max_range' => 100]],
+        );
+
+        if (false === $handlerFailurePercentage) {
+            $io->error('The --handler-failure-percentage option must be an integer from 0 to 100.');
+
+            return Command::INVALID;
+        }
+
+        for ($i = 1; $i <= $amount; ++$i) {
+            $recipient = 1 === $amount ? $email : self::numberEmail($email, $i);
+
+            $this->bus->dispatch(
+                new SendPasswordResetEmail($recipient, $handlerFailurePercentage, $handlerSleep),
+                // Key by email so every reset request of the same user goes to the same partition, in order.
+                [new MessageKeyStamp($recipient)],
+            );
+
+            if ($io->isVeryVerbose()) {
+                // a colored block, to stand out from the logs that -vv and -vvv print
+                $io->block($recipient, 'PUBLISHED', 'fg=white;bg=blue', ' ', true);
+            } else {
+                $io->writeln(sprintf(' <fg=blue>[PUBLISHED]</> %s', $recipient));
+            }
+
+            usleep((int) ($publishSleep * 1_000_000));
+        }
+
+        $io->success(1 === $amount
             ? sprintf('SendPasswordResetEmail message published for "%s".', $email)
             : sprintf(
                 '%d SendPasswordResetEmail messages published for "%s".',
-                $count,
+                $amount,
                 self::numberEmail($email, 'N'),
             ));
 

@@ -58,6 +58,15 @@ make console cmd="app:publish-send-password-reset-email"
 make console cmd="messenger:consume consumer -vv"
 ```
 
+The publish command has options to try other scenarios:
+
+| Option | What it does |
+|---|---|
+| `--amount` (`-a`) | Publish this many messages (1 by default) |
+| `--publish-sleep` (`-s`) | Sleep this many seconds after publishing each message |
+| `--handler-failure-percentage` | Chance that each attempt to handle a message fails, from 0 (never) to 100 (always) |
+| `--handler-sleep` | Make the handler sleep this many seconds on each attempt |
+
 To build the image with another PHP version, set `PHP_VERSION` in `.env.local` (for example `PHP_VERSION=8.4`) and
 run `make build service=app`.
 
