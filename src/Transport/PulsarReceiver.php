@@ -306,8 +306,13 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
                 'headers' => $message->getProperties(),
             ]);
         } catch (MessageDecodingFailedException $exception) {
-            $this->logger->error('Failed to decode message.', [
+            $logContext = [
                 'id' => $message->getMessageId(),
+                'topic' => $message->getTopic(),
+            ];
+
+            $this->logger->error('Failed to decode message.', [
+                ...$logContext,
                 'payload' => $message->getPayload(),
                 'properties' => $message->getProperties(),
                 'exception' => $exception,
@@ -316,14 +321,13 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
             try {
                 $this->getConsumerConnection()->ack($message);
 
-                $this->logger->info('Undecodable message rejected.', [
-                    'id' => $message->getMessageId(),
-                ]);
+                $this->logger->info('Undecodable message rejected.', $logContext);
             } catch (ConnectException|IOException|OptionsException|RuntimeException $ackException) {
                 $this->close();
 
                 $this->logger->error('Failed to reject undecodable message.', [
-                    'id' => $message->getMessageId(),
+                    ...$logContext,
+                    'exception' => $ackException,
                 ]);
 
                 throw new TransportException($ackException->getMessage(), 0, $ackException);
@@ -352,14 +356,19 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
     {
         if (null === $this->consumerConnection) {
             $consumerName = $this->consumerFactory->getName();
+
+            $logContext = [
+                'topics' => $this->consumerFactory->getTopics($queueNames),
+                'subscription' => $this->consumerFactory->getSubscriptionName(),
+                // without a configured name, the client generates a random one
+                ...(null === $consumerName ? [] : ['consumer' => $consumerName]),
+            ];
+
             $consumer = $this->consumerFactory->create($queueNames);
 
-            $this->consumerConnection = new ConsumerConnection($this->logger, $consumer, $consumerName);
+            $this->consumerConnection = new ConsumerConnection($this->logger, $consumer, $logContext);
 
-            $this->logger->debug('Consumer connection established.', [
-                'consumer' => $consumerName,
-                ...(null === $queueNames ? [] : ['queues' => $queueNames]),
-            ]);
+            $this->logger->debug('Consumer connection established.', $logContext);
         }
 
         return $this->consumerConnection;

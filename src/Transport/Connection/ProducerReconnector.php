@@ -65,8 +65,8 @@ final class ProducerReconnector
 
                 $this->logger->warning('Pulsar producer connection lost, reconnecting.', [
                     ...$logContext,
-                    'attempt' => $reconnects,
-                    'delay_ms' => $delayMs,
+                    'reconnection_attempt' => $reconnects,
+                    'reconnection_delay_ms' => $delayMs,
                     'exception' => $exception,
                 ]);
 

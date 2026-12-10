@@ -91,6 +91,7 @@ final class PulsarRetrySender implements SenderInterface
             'failed_message_id' => $receivedMessage->getMessageId(),
             'original_message_id' => $originalMessageId,
             'class' => get_class($envelope->getMessage()),
+            'retry_count' => $retryCount,
             'topic' => $topic,
             'retry_topic' => $retryTopic,
             'payload' => $receivedMessage->getPayload(),
@@ -100,15 +101,11 @@ final class PulsarRetrySender implements SenderInterface
             $retryMessageId = $this->producerReconnector->send(
                 fn (): string => $this->getRetryProducerConnection($retryTopic)->send($outgoingMessage),
                 fn () => $this->closeRetryProducerConnection($retryTopic),
-                [
-                    'retry_count' => $retryCount,
-                    ...$logContext,
-                ],
+                [...$logContext],
                 $this->retryProducerFactory->getMaxReconnects(),
             );
 
             $this->logger->info('Message sent to retry.', [
-                'retry_count' => $retryCount,
                 'retry_message_id' => $retryMessageId,
                 ...$logContext,
             ]);
@@ -144,11 +141,15 @@ final class PulsarRetrySender implements SenderInterface
         if (!isset($this->retryProducerConnections[$retryTopic])) {
             $producer = $this->retryProducerFactory->createForTopic($retryTopic);
 
-            $this->retryProducerConnections[$retryTopic] = new RetryProducerConnection($this->logger, $producer);
+            $logContext = ['retry_topic' => $retryTopic];
 
-            $this->logger->debug('Retry producer connection established.', [
-                'retry_topic' => $retryTopic,
-            ]);
+            $this->retryProducerConnections[$retryTopic] = new RetryProducerConnection(
+                $this->logger,
+                $producer,
+                $logContext,
+            );
+
+            $this->logger->debug('Retry producer connection established.', $logContext);
         }
 
         return $this->retryProducerConnections[$retryTopic];

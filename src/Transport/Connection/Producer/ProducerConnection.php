@@ -16,10 +16,16 @@ use Pulsar\Util\Helper;
  */
 class ProducerConnection
 {
+    /** @var string */
+    protected const CLOSED_MESSAGE = 'Producer connection closed.';
+
+    /**
+     * @param array<string, mixed> $logContext identifies the connection in the logs
+     */
     public function __construct(
         private readonly LoggerInterface $logger,
         private readonly Producer $producer,
-        private readonly ?string $producerName = null,
+        private readonly array $logContext = [],
     ) {
     }
 
@@ -28,9 +34,7 @@ class ProducerConnection
         try {
             $this->producer->close();
 
-            $this->logger->debug('Producer connection closed.', [
-                'producer' => $this->producerName,
-            ]);
+            $this->logger->debug(static::CLOSED_MESSAGE, $this->logContext);
         } catch (\Throwable) {
             // socket already closed by the broker; nothing to do
         }

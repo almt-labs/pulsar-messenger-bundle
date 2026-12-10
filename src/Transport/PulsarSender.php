@@ -73,7 +73,7 @@ final class PulsarSender implements SenderInterface
                 fn () => $this->close(),
                 [
                     ...$logContext,
-                    'producer' => $this->producerFactory->getName(),
+                    ...$this->getConnectionLogContext(),
                 ],
                 $this->producerFactory->getMaxReconnects(),
             );
@@ -118,16 +118,30 @@ final class PulsarSender implements SenderInterface
     private function getProducerConnection(): ProducerConnection
     {
         if (null === $this->producerConnection) {
+            $logContext = $this->getConnectionLogContext();
             $producer = $this->producerFactory->create();
-            $producerName = $this->producerFactory->getName();
 
-            $this->producerConnection = new ProducerConnection($this->logger, $producer, $producerName);
+            $this->producerConnection = new ProducerConnection($this->logger, $producer, $logContext);
 
-            $this->logger->debug('Producer connection established.', [
-                'producer' => $producerName,
-            ]);
+            $this->logger->debug('Producer connection established.', $logContext);
         }
 
         return $this->producerConnection;
+    }
+
+    /**
+     * @return array<string, string>
+     *
+     * @throws OptionsException
+     */
+    private function getConnectionLogContext(): array
+    {
+        $producerName = $this->producerFactory->getName();
+
+        return [
+            'topic' => $this->producerFactory->getTopic(),
+            // without a configured name, the client generates a random one
+            ...(null === $producerName ? [] : ['producer' => $producerName]),
+        ];
     }
 }

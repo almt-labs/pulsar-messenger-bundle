@@ -5,6 +5,7 @@ namespace AlmtLabs\MessengerPulsarBundle\Tests\Unit\Transport;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\ProducerFactory;
 use AlmtLabs\MessengerPulsarBundle\Transport\PulsarSender;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -171,6 +172,48 @@ final class PulsarSenderTest extends TestCase
         $envelope = $sender->send(new Envelope(new \stdClass()));
 
         self::assertSame('1:2:0', $envelope->last(TransportMessageIdStamp::class)?->getId());
+    }
+
+    /**
+     * @param array<string, mixed> $producerConfig
+     * @param array<string, mixed> $expected
+     */
+    #[DataProvider('connectionLogContextProvider')]
+    public function testConnectionLogsIdentifyTheConnection(array $producerConfig, array $expected): void
+    {
+        $this->producerFactory = $this->createProducerFactory([
+            'producer' => ['topic' => self::TOPIC, ...$producerConfig],
+        ]);
+        $this->producerFactory->method('create')->willReturn($this->producer);
+        $this->producer->method('send')->willReturn('1:2:0');
+
+        $logs = [];
+        $logger = $this->createStub(LoggerInterface::class);
+        $logger->method('debug')->willReturnCallback(
+            static function (string|\Stringable $message, array $context = []) use (&$logs): void {
+                $logs[] = [(string) $message, $context];
+            }
+        );
+
+        $sender = $this->createSender(logger: $logger);
+        $sender->send(new Envelope(new \stdClass()));
+        $sender->close();
+
+        self::assertSame([
+            ['Producer connection established.', $expected],
+            ['Producer connection closed.', $expected],
+        ], $logs);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, array<string, mixed>}>
+     */
+    public static function connectionLogContextProvider(): iterable
+    {
+        $context = ['topic' => self::TOPIC];
+
+        yield 'without a name' => [[], $context];
+        yield 'with a name' => [['name' => 'my-name'], [...$context, 'producer' => 'my-name']];
     }
 
     /**

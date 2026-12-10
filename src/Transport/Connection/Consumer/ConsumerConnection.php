@@ -17,10 +17,13 @@ final class ConsumerConnection
     /** @var Message[] */
     private array $messages = [];
 
+    /**
+     * @param array<string, mixed> $logContext identifies the connection in the logs
+     */
     public function __construct(
         private readonly LoggerInterface $logger,
         private readonly Consumer $consumer,
-        private readonly ?string $consumerName = null,
+        private readonly array $logContext = [],
     ) {
     }
 
@@ -29,9 +32,7 @@ final class ConsumerConnection
         try {
             $this->consumer->close();
 
-            $this->logger->debug('Consumer connection closed.', [
-                'consumer' => $this->consumerName,
-            ]);
+            $this->logger->debug('Consumer connection closed.', $this->logContext);
         } catch (\Throwable) {
             // socket already closed by the broker; nothing to do
         }

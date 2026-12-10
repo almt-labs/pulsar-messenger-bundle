@@ -8,6 +8,7 @@ use AlmtLabs\MessengerPulsarBundle\Transport\Connection\RetryProducer\RetryProdu
 use AlmtLabs\MessengerPulsarBundle\Transport\PulsarReceiver;
 use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\PulsarReceivedStamp;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -241,6 +242,48 @@ final class PulsarReceiverTest extends TestCase
         } catch (TransportException $ex) {
             self::assertSame($previous, $ex->getPrevious());
         }
+    }
+
+    /**
+     * @param array<string, mixed> $consumerConfig
+     * @param array<string, mixed> $expected
+     */
+    #[DataProvider('connectionLogContextProvider')]
+    public function testConnectionLogsIdentifyTheConnection(array $consumerConfig, array $expected): void
+    {
+        $this->createFactories([
+            'consumer' => ['topic' => self::TOPIC, 'subscription' => ['name' => 'sub'], ...$consumerConfig],
+        ]);
+        $this->consumerFactory->method('create')->willReturn($this->consumer);
+        $this->consumer->method('receive')->willReturn($this->createMessage());
+
+        $logs = [];
+        $logger = $this->createStub(LoggerInterface::class);
+        $logger->method('debug')->willReturnCallback(
+            static function (string|\Stringable $message, array $context = []) use (&$logs): void {
+                $logs[] = [(string) $message, $context];
+            }
+        );
+
+        $receiver = $this->createReceiver(logger: $logger);
+        $receiver->get();
+        $receiver->close();
+
+        self::assertSame([
+            ['Consumer connection established.', $expected],
+            ['Consumer connection closed.', $expected],
+        ], $logs);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, array<string, mixed>}>
+     */
+    public static function connectionLogContextProvider(): iterable
+    {
+        $context = ['topics' => [self::TOPIC, self::TOPIC.'-sub-retry'], 'subscription' => 'sub'];
+
+        yield 'without a name' => [[], $context];
+        yield 'with a name' => [['name' => 'my-name'], [...$context, 'consumer' => 'my-name']];
     }
 
     /**

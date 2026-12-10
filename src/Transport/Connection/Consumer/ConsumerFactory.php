@@ -105,7 +105,7 @@ class ConsumerFactory
      *
      * @throws OptionsException
      */
-    private function getTopics(?array $queueNames = null): array
+    public function getTopics(?array $queueNames = null): array
     {
         $topics = $this->getConfiguredTopics();
 
@@ -180,7 +180,7 @@ class ConsumerFactory
     /**
      * @throws OptionsException
      */
-    private function getSubscriptionName(): string
+    public function getSubscriptionName(): string
     {
         return $this->getSubscriptionConfig()['name'];
     }
