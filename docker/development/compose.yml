@@ -5,8 +5,11 @@ services:
         image: apachepulsar/pulsar:${PULSAR_VERSION}
         ports:
             - "127.0.0.1:6650:6650"
+            - "127.0.0.1:6651:6651"
         volumes:
             - app_data:/pulsar/data
+            # created by `make certs`
+            - ./tls:/tls:ro
         environment:
             PULSAR_PREFIX_advertisedAddress: "pulsar"
             PULSAR_PREFIX_authenticationEnabled: "true"
@@ -14,6 +17,12 @@ services:
             PULSAR_PREFIX_brokerClientAuthenticationPlugin: "org.apache.pulsar.client.impl.auth.AuthenticationToken"
             PULSAR_PREFIX_brokerClientAuthenticationParameters: "{'token':'${BROKER_CLIENT_TOKEN}'}"
             PULSAR_PREFIX_tokenSecretKey: "${PULSAR_SECRECT_KEY}"
+            # The TLS port, which accepts only clients that present the client certificate
+            PULSAR_PREFIX_brokerServicePortTls: "6651"
+            PULSAR_PREFIX_tlsCertificateFilePath: "/tls/broker.cert.pem"
+            PULSAR_PREFIX_tlsKeyFilePath: "/tls/broker.key.pem"
+            PULSAR_PREFIX_tlsTrustCertsFilePath: "/tls/client.cert.pem"
+            PULSAR_PREFIX_tlsRequireTrustedClientCertOnConnect: "true"
             # Retention without a time limit (-1) also keeps the broker from deleting an inactive topic, such as a
             # failure topic nobody has subscribed to yet, with its messages. Both are limited by size only.
             PULSAR_PREFIX_defaultRetentionTimeInMinutes: "-1"

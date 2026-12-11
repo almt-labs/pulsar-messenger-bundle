@@ -117,7 +117,7 @@ class ProducerFactory
      */
     protected function buildOptions(string $topic): ProducerOptions
     {
-        $producerOptions = ConnectionOptionsFactory::configure(new ProducerOptions(), $this->dsn, $this->getConfig());
+        $producerOptions = ConnectionOptionsFactory::configure(new ProducerOptions(), $this->getConfig());
 
         if (null !== $name = $this->getName()) {
             $producerOptions->setProducerName($name);
@@ -144,7 +144,7 @@ class ProducerFactory
      */
     protected function getConfig(): array
     {
-        return $this->config ??= PulsarTransportConfiguration::process($this->options);
+        return $this->config ??= PulsarTransportConfiguration::process($this->dsn, $this->options);
     }
 
     /**

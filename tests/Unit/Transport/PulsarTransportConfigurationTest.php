@@ -12,6 +12,8 @@ use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 #[CoversClass(PulsarTransportConfiguration::class)]
 final class PulsarTransportConfigurationTest extends TestCase
 {
+    private const DSN = 'pulsar://localhost:6650';
+    private const SSL_DSN = 'pulsar+ssl://localhost:6651';
     private const TOPIC = 'persistent://public/default/a';
     private const SUBSCRIPTION = ['name' => 'sub'];
     private const PRODUCER_TOPIC_RULE
@@ -22,6 +24,7 @@ final class PulsarTransportConfigurationTest extends TestCase
     public function testProcessFillsInTheDefaultsOfTheProducerSide(): void
     {
         $config = PulsarTransportConfiguration::process(
+            self::SSL_DSN,
             ['connection' => ['tls' => []], 'producer' => ['topic' => self::TOPIC]]
         );
 
@@ -41,6 +44,7 @@ final class PulsarTransportConfigurationTest extends TestCase
     public function testProcessFillsInTheDefaultsOfTheConsumerSide(): void
     {
         $config = PulsarTransportConfiguration::process(
+            self::DSN,
             ['consumer' => ['topic' => self::TOPIC, 'subscription' => self::SUBSCRIPTION]]
         );
 
@@ -65,7 +69,7 @@ final class PulsarTransportConfigurationTest extends TestCase
 
     public function testProcessLeavesOutTheSectionsThatAreNotSet(): void
     {
-        self::assertSame([], PulsarTransportConfiguration::process([]));
+        self::assertSame([], PulsarTransportConfiguration::process(self::DSN, []));
     }
 
     public function testProcessFillsInTheProducerWhenTheTopicIsAtTheRoot(): void
@@ -78,7 +82,7 @@ final class PulsarTransportConfigurationTest extends TestCase
                     'send_reconnect' => ['max_attempts' => 3, 'interval' => 1],
                 ],
             ],
-            PulsarTransportConfiguration::process(['topic' => self::TOPIC]),
+            PulsarTransportConfiguration::process(self::DSN, ['topic' => self::TOPIC]),
         );
     }
 
@@ -99,14 +103,14 @@ final class PulsarTransportConfigurationTest extends TestCase
             ],
         ];
 
-        $config = PulsarTransportConfiguration::process(['consumer' => $consumer]);
+        $config = PulsarTransportConfiguration::process(self::DSN, ['consumer' => $consumer]);
 
         self::assertEquals(['consumer' => $consumer], $config);
     }
 
     public function testProcessAcceptsNullForAnOptionalString(): void
     {
-        $config = PulsarTransportConfiguration::process([
+        $config = PulsarTransportConfiguration::process(self::DSN, [
             'topic' => null,
             'connection' => ['jwt_token' => null],
             'producer' => ['name' => null, 'topic' => self::TOPIC],
@@ -118,9 +122,65 @@ final class PulsarTransportConfigurationTest extends TestCase
         self::assertNull($config['consumer']['name'] ?? null);
     }
 
+    /**
+     * @param array<mixed> $connection
+     * @param array<mixed> $expected
+     */
+    #[DataProvider('secureConnectionProvider')]
+    public function testProcessFillsInTheTlsDefaultsOfASecureDsn(array $connection, array $expected): void
+    {
+        $config = PulsarTransportConfiguration::process(self::SSL_DSN, ['topic' => self::TOPIC] + $connection);
+
+        self::assertSame($expected, $config['connection']['tls'] ?? null);
+    }
+
+    /**
+     * @return iterable<string, array{array<mixed>, array<mixed>}>
+     */
+    public static function secureConnectionProvider(): iterable
+    {
+        $defaults = ['verify_peer' => true, 'verify_host' => true];
+
+        yield 'no connection section' => [[], $defaults];
+        yield 'no tls section' => [['connection' => ['jwt_token' => 'token']], $defaults];
+        yield 'empty tls section' => [['connection' => ['tls' => []]], $defaults];
+        yield 'own values' => [
+            ['connection' => ['tls' => ['verify_peer' => false]]],
+            ['verify_peer' => false, 'verify_host' => true],
+        ];
+    }
+
+    public function testProcessAddsNoTlsSectionWithoutASecureDsn(): void
+    {
+        $config = PulsarTransportConfiguration::process(self::DSN, ['topic' => self::TOPIC, 'connection' => []]);
+
+        self::assertArrayNotHasKey('tls', $config['connection'] ?? []);
+    }
+
+    public function testProcessRejectsTlsWithoutASecureDsn(): void
+    {
+        $this->expectException(OptionsException::class);
+        $this->expectExceptionMessage(
+            'Invalid configuration for path "options.connection.tls": It requires a "pulsar+ssl://" DSN.',
+        );
+
+        PulsarTransportConfiguration::process(
+            self::DSN,
+            ['topic' => self::TOPIC, 'connection' => ['tls' => []]],
+        );
+    }
+
+    public function testProcessRejectsAnInvalidConnectionWithASecureDsn(): void
+    {
+        $this->expectException(OptionsException::class);
+        $this->expectExceptionMessage('Invalid type for path "options.connection"');
+
+        PulsarTransportConfiguration::process(self::SSL_DSN, ['topic' => self::TOPIC, 'connection' => 'invalid']);
+    }
+
     public function testProcessAcceptsANonPersistentTopic(): void
     {
-        $config = PulsarTransportConfiguration::process(['topic' => 'non-persistent://public/default/test']);
+        $config = PulsarTransportConfiguration::process(self::DSN, ['topic' => 'non-persistent://public/default/test']);
 
         self::assertSame('non-persistent://public/default/test', $config['topic'] ?? null);
     }
@@ -128,6 +188,7 @@ final class PulsarTransportConfigurationTest extends TestCase
     public function testProcessAcceptsAProxyUrlWithAHostAndAPort(): void
     {
         $config = PulsarTransportConfiguration::process(
+            self::DSN,
             ['topic' => self::TOPIC, 'connection' => ['proxy_url' => 'pulsar+ssl://proxy.example.com:6651']]
         );
 
@@ -154,7 +215,7 @@ final class PulsarTransportConfigurationTest extends TestCase
     #[DataProvider('oneSideProvider')]
     public function testProcessAcceptsATransportWithOneSide(array $options, string $side): void
     {
-        $config = PulsarTransportConfiguration::process($options);
+        $config = PulsarTransportConfiguration::process(self::DSN, $options);
 
         self::assertSame([$side], array_values(array_intersect(['producer', 'consumer'], array_keys($config))));
     }
@@ -208,7 +269,7 @@ final class PulsarTransportConfigurationTest extends TestCase
         $this->expectException(OptionsException::class);
         $this->expectExceptionMessage($message);
 
-        PulsarTransportConfiguration::process($options);
+        PulsarTransportConfiguration::process(self::DSN, $options);
     }
 
     /**
@@ -361,7 +422,7 @@ final class PulsarTransportConfigurationTest extends TestCase
         $this->expectException(OptionsException::class);
         $this->expectExceptionMessage($message);
 
-        PulsarTransportConfiguration::process($options);
+        PulsarTransportConfiguration::process(self::DSN, $options);
     }
 
     /**
@@ -480,13 +541,13 @@ final class PulsarTransportConfigurationTest extends TestCase
         $this->expectException(OptionsException::class);
         $this->expectExceptionMessage($message);
 
-        PulsarTransportConfiguration::process($options);
+        PulsarTransportConfiguration::process(self::DSN, $options);
     }
 
     public function testProcessKeepsTheConfigErrorAsThePreviousException(): void
     {
         try {
-            PulsarTransportConfiguration::process(['unknown' => true]);
+            PulsarTransportConfiguration::process(self::DSN, ['unknown' => true]);
             self::fail('No exception was thrown.');
         } catch (OptionsException $exception) {
             self::assertInstanceOf(InvalidConfigurationException::class, $exception->getPrevious());

@@ -12,8 +12,13 @@ framework:
                     max_retries: 10
                 options:
                     topic: "persistent://almt-labs/dlq/messenger-pulsar"
-                    connection:
+                    connection: &connection
                         jwt_token: "%env(MESSENGER_TOKEN)%"
+                        # the self-signed certificates that `make certs` creates
+                        tls:
+                            cert: "%kernel.project_dir%/docker/development/tls/client.cert.pem"
+                            key: "%kernel.project_dir%/docker/development/tls/client.key.pem"
+                            cacert: "%kernel.project_dir%/docker/development/tls/broker.cert.pem"
                     producer:
                         compression_type: ZSTD
                     consumer:
@@ -30,8 +35,7 @@ framework:
             consumer:
                 dsn: "%env(MESSENGER_TRANSPORT_DSN)%"
                 options:
-                    connection:
-                        jwt_token: "%env(MESSENGER_TOKEN)%"
+                    connection: *connection
                     consumer:
                         topics:
                             - "persistent://almt-labs/notification/send-password-reset-email"
@@ -47,8 +51,7 @@ framework:
             send_password_reset_email_producer:
                 dsn: "%env(MESSENGER_TRANSPORT_DSN)%"
                 options:
-                    connection:
-                        jwt_token: "%env(MESSENGER_TOKEN)%"
+                    connection: *connection
                     producer:
                         topic: "persistent://almt-labs/notification/send-password-reset-email"
                         compression_type: ZSTD

@@ -33,7 +33,9 @@ tenants and namespaces. The stack in `docker/development/compose.yml` has three 
 
 - `app`: PHP 8.2 CLI with the Symfony CLI, Composer, Xdebug and zstd. The repository is mounted at `/app`, and the
   container runs with your user and group IDs, so the files it writes belong to you.
-- `pulsar`: a standalone Pulsar with JWT authentication, on `127.0.0.1:6650`.
+- `pulsar`: a standalone Pulsar with JWT authentication, on `127.0.0.1:6650`, and with TLS too on `127.0.0.1:6651`. The
+  TLS port requires a client certificate. The demo and the tests use it. `make certs` creates the certificates in
+  `docker/development/tls/`, and `make up` and `make run` call it.
 - `dekaf`: a web UI for Pulsar, on <http://localhost:8090>.
 
 The Makefile loads `.env`, `.env.dev` and `.env.local`. The JWTs and the secret key in `.env.dev` are for the local
@@ -81,8 +83,8 @@ composer install
 
 The unit tests, PHPStan and PHP-CS-Fixer need nothing else. The integration and functional tests need a Pulsar
 broker with JWT authentication: the simplest is the one from the Docker stack (`docker compose --file
-docker/development/compose.yml --env-file .env --env-file .env.dev up --detach pulsar`, then
-`make pulsar-provision`). The test DSN in `.env.test` and the broker's advertised address both use the hostname
+docker/development/compose.yml --env-file .env --env-file .env.dev up --detach pulsar`, after `make certs` and
+before `make pulsar-provision`). The test DSN in `.env.test` and the broker's advertised address both use the hostname
 `pulsar`, so add it to your hosts file:
 
 ```

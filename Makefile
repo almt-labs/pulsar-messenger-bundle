@@ -24,6 +24,8 @@ SERVICE_DEKAF=dekaf
 
 DOCKER_COMPOSE_FILE=docker/development/compose.yml
 
+TLS_DIR=docker/development/tls
+
 .PHONY: help
 
 help:
@@ -48,6 +50,8 @@ help:
 	@echo '                           Options:'
 	@echo '                             ${COLOR_ITEM}service=${COLOR_VAL}VAL${COLOR_RESET} (optional) ${COLOR_DEFAULT_VAL}[default: all services will be executed]${COLOR_RESET}'
 	@echo '                             ${COLOR_ITEM}options=${COLOR_VAL}VAL${COLOR_RESET} (optional)'
+	@echo ''
+	@echo '  ${COLOR_ITEM}certs${COLOR_RESET}                  Create the self-signed TLS certificates of the broker and the client, if they are missing'
 	@echo ''
 	@echo '  ${COLOR_ITEM}up${COLOR_RESET}                     Start the application'
 	@echo ''
@@ -161,7 +165,7 @@ help:
 
 
 # Docker targets
-.PHONY: build rebuild up down run exec bash shell log
+.PHONY: build rebuild certs up down run exec bash shell log
 
 build:
 	DOCKER_BUILDKIT=1 docker compose --file $(DOCKER_COMPOSE_FILE) build $(options) $(if $(service),$(service),)
@@ -169,13 +173,21 @@ build:
 rebuild:
 	$(CMAKE) build options="--no-cache $(options)"
 
-up:
+certs: $(TLS_DIR)/broker.cert.pem $(TLS_DIR)/client.cert.pem
+
+# Every user can read the keys, since the Pulsar container runs as another user. They are for local use only.
+$(TLS_DIR)/%.cert.pem:
+	mkdir --parents $(TLS_DIR)
+	openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=$*" -addext "subjectAltName=DNS:pulsar,DNS:localhost" -keyout $(TLS_DIR)/$*.key.pem -out $@
+	chmod 644 $(TLS_DIR)/$*.key.pem $@
+
+up: certs
 	docker compose --file $(DOCKER_COMPOSE_FILE) up --detach
 
 down:
 	docker compose --file $(DOCKER_COMPOSE_FILE) down
 
-run:
+run: certs
 	docker compose --file $(DOCKER_COMPOSE_FILE) run --rm $(if $(service),$(service),$(SERVICE_APP)) $(cmd)
 
 exec:

@@ -49,7 +49,7 @@ final class ConnectionOptionsFactoryTest extends TestCase
 
         $config = self::process(['connection' => []]);
 
-        self::assertSame($options, ConnectionOptionsFactory::configure($options, self::DSN, $config));
+        self::assertSame($options, ConnectionOptionsFactory::configure($options, $config));
     }
 
     public function testConfigureLeavesTheOptionsUnchangedWithoutConnectionConfig(): void
@@ -57,7 +57,7 @@ final class ConnectionOptionsFactoryTest extends TestCase
         $options = new ProducerOptions();
         $expected = $options->all();
 
-        ConnectionOptionsFactory::configure($options, self::DSN);
+        ConnectionOptionsFactory::configure($options);
 
         self::assertSame($expected, $options->all());
     }
@@ -67,7 +67,7 @@ final class ConnectionOptionsFactoryTest extends TestCase
         $options = new ProducerOptions();
         $options->setConnectTimeout(30);
 
-        ConnectionOptionsFactory::configure($options, self::DSN, self::process(['connection' => []]));
+        ConnectionOptionsFactory::configure($options, self::process(['connection' => []]));
 
         self::assertSame(10, $options->offsetGet(Options::CONNECT_TIMEOUT));
         self::assertNull($options->offsetGet(Options::Authentication));
@@ -77,7 +77,7 @@ final class ConnectionOptionsFactoryTest extends TestCase
 
     public function testConfigureAppliesTheConnectionConfig(): void
     {
-        $options = ConnectionOptionsFactory::configure(new ProducerOptions(), self::DSN, self::process([
+        $options = ConnectionOptionsFactory::configure(new ProducerOptions(), self::process([
             'connection' => [
                 'connect_timeout' => 5,
                 'jwt_token' => 'token',
@@ -93,26 +93,41 @@ final class ConnectionOptionsFactoryTest extends TestCase
         self::assertSame('token', $authentication->authData());
     }
 
-    public function testConfigureAppliesTheTlsDefaults(): void
+    /**
+     * @param array<mixed> $options
+     */
+    #[DataProvider('tlsDefaultsProvider')]
+    public function testConfigureAppliesTheTlsDefaultsToASecureDsn(array $options): void
     {
-        $options = ConnectionOptionsFactory::configure(new ProducerOptions(), self::SSL_DSN, self::process([
-            'connection' => ['tls' => []],
-        ]));
+        $config = self::process($options, self::SSL_DSN);
+
+        $options = ConnectionOptionsFactory::configure(new ProducerOptions(), $config);
 
         $tlsOptions = $options->getTLS();
         self::assertInstanceOf(TLSOptions::class, $tlsOptions);
-        self::assertSame(self::SSL_DSN, $tlsOptions->offsetGet(Options::URL));
 
         $data = $tlsOptions->all();
         self::assertTrue($data['verify_peer']);
         self::assertTrue($data['verify_peer_name']);
-        self::assertSame('', $data['cafile']);
+        self::assertFalse($data['allow_self_signed']);
+        // PHP rejects an empty path
+        self::assertArrayNotHasKey('cafile', $data);
         self::assertArrayNotHasKey('local_cert', $data);
+    }
+
+    /**
+     * @return iterable<string, array{array<mixed>}>
+     */
+    public static function tlsDefaultsProvider(): iterable
+    {
+        yield 'empty tls section' => [['connection' => ['tls' => []]]];
+        yield 'no tls section' => [['connection' => ['jwt_token' => 'token']]];
+        yield 'no connection section' => [[]];
     }
 
     public function testConfigureAppliesTheTlsConfig(): void
     {
-        $options = ConnectionOptionsFactory::configure(new ProducerOptions(), self::SSL_DSN, self::process([
+        $config = self::process([
             'connection' => [
                 'tls' => [
                     'cert' => $this->existingFile,
@@ -122,7 +137,9 @@ final class ConnectionOptionsFactoryTest extends TestCase
                     'verify_host' => false,
                 ],
             ],
-        ]));
+        ], self::SSL_DSN);
+
+        $options = ConnectionOptionsFactory::configure(new ProducerOptions(), $config);
 
         $tlsOptions = $options->getTLS();
         self::assertInstanceOf(TLSOptions::class, $tlsOptions);
@@ -133,30 +150,23 @@ final class ConnectionOptionsFactoryTest extends TestCase
         self::assertSame($this->existingFile, $data['cafile']);
         self::assertFalse($data['verify_peer']);
         self::assertFalse($data['verify_peer_name']);
+        self::assertTrue($data['allow_self_signed']);
     }
 
     /**
-     * @return iterable<string, array{string, array<mixed>, string}>
+     * @return iterable<string, array{array<mixed>, string}>
      */
     public static function invalidTlsConfigProvider(): iterable
     {
-        yield 'insecure DSN' => [
-            self::DSN,
-            ['connection' => ['tls' => []]],
-            'TLS options provided but DSN does not indicate a secure connection.',
-        ];
         yield 'missing cert' => [
-            self::SSL_DSN,
             ['connection' => ['tls' => ['cert' => self::MISSING_FILE]]],
             sprintf('TLS certificate file "%s" does not exist.', self::MISSING_FILE),
         ];
         yield 'missing key' => [
-            self::SSL_DSN,
             ['connection' => ['tls' => ['key' => self::MISSING_FILE]]],
             sprintf('TLS key file "%s" does not exist.', self::MISSING_FILE),
         ];
         yield 'missing cacert' => [
-            self::SSL_DSN,
             ['connection' => ['tls' => ['cacert' => self::MISSING_FILE]]],
             sprintf('TLS CA certificate file "%s" does not exist.', self::MISSING_FILE),
         ];
@@ -166,14 +176,14 @@ final class ConnectionOptionsFactoryTest extends TestCase
      * @param array<mixed> $options
      */
     #[DataProvider('invalidTlsConfigProvider')]
-    public function testConfigureRejectsAnInvalidTlsConfig(string $dsn, array $options, string $message): void
+    public function testConfigureRejectsAnInvalidTlsConfig(array $options, string $message): void
     {
-        $config = self::process($options);
+        $config = self::process($options, self::SSL_DSN);
 
         $this->expectException(OptionsException::class);
         $this->expectExceptionMessage($message);
 
-        ConnectionOptionsFactory::configure(new ProducerOptions(), $dsn, $config);
+        ConnectionOptionsFactory::configure(new ProducerOptions(), $config);
     }
 
     /**
@@ -181,8 +191,8 @@ final class ConnectionOptionsFactoryTest extends TestCase
      *
      * @return PulsarConfig
      */
-    private static function process(array $options): array
+    private static function process(array $options, string $dsn = self::DSN): array
     {
-        return PulsarTransportConfiguration::process($options);
+        return PulsarTransportConfiguration::process($dsn, $options);
     }
 }

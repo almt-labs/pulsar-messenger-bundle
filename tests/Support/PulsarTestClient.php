@@ -13,6 +13,7 @@ use Pulsar\Producer;
 use Pulsar\ProducerOptions;
 use Pulsar\Proto\CommandSubscribe\InitialPosition;
 use Pulsar\SubscriptionType;
+use Pulsar\TLSOptions;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 
@@ -29,6 +30,8 @@ final class PulsarTestClient
 {
     // the consumer waits up to 1 second for each receive, so this allows a few attempts
     public const RECEIVE_TIMEOUT_SECONDS = 15;
+
+    private const TLS_DIR = __DIR__.'/../../docker/development/tls';
 
     /**
      * @var list<Producer|Consumer>
@@ -61,6 +64,21 @@ final class PulsarTestClient
     }
 
     /**
+     * The `connection.tls` option of a transport that connects to the same broker, with the certificates that
+     * `make certs` creates.
+     *
+     * @return array{cert: string, key: string, cacert: string}
+     */
+    public function getTlsConfig(): array
+    {
+        return [
+            'cert' => self::TLS_DIR.'/client.cert.pem',
+            'key' => self::TLS_DIR.'/client.key.pem',
+            'cacert' => self::TLS_DIR.'/broker.cert.pem',
+        ];
+    }
+
+    /**
      * @param string|null $initialSubscription creates this subscription with the producer, so the messages published
      *                                         before its consumer first subscribes are kept
      */
@@ -68,6 +86,7 @@ final class PulsarTestClient
     {
         $producerOptions = new ProducerOptions();
         $producerOptions->setAuthentication(new Jwt($this->token));
+        $producerOptions->setTLS($this->createTlsOptions());
         $producerOptions->setTopic($topic);
 
         if (null !== $initialSubscription) {
@@ -93,6 +112,7 @@ final class PulsarTestClient
     ): Consumer {
         $consumerOptions = new ConsumerOptions();
         $consumerOptions->setAuthentication(new Jwt($this->token));
+        $consumerOptions->setTLS($this->createTlsOptions());
         $consumerOptions->setTopic($topic);
         $consumerOptions->setSubscription($subscription);
         $consumerOptions->setSubscriptionType($subscriptionType);
@@ -178,6 +198,16 @@ final class PulsarTestClient
         }
 
         $this->clients = [];
+    }
+
+    private function createTlsOptions(): TLSOptions
+    {
+        $tlsConfig = $this->getTlsConfig();
+
+        $tlsOptions = new TLSOptions($tlsConfig['cert'], $tlsConfig['key']);
+        $tlsOptions->setTrustCertsFilePath($tlsConfig['cacert']);
+
+        return $tlsOptions;
     }
 
     private static function getEnv(string $name): string

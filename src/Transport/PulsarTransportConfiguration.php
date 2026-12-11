@@ -95,14 +95,23 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
      * Validates the options of the whole transport and fills in their defaults. Every key is checked, so an unknown key
      * (for example a typo) fails.
      *
+     * @param string       $dsn     says whether the connection is secure, which decides on `connection.tls`
      * @param array<mixed> $options the transport options, as Messenger passes them
      *
      * @return PulsarConfig
      *
      * @throws OptionsException
      */
-    public static function process(array $options): array
+    public static function process(#[\SensitiveParameter] string $dsn, array $options): array
     {
+        $isSecure = str_starts_with($dsn, 'pulsar+ssl://');
+        $connection = $options['connection'] ?? [];
+
+        // the client refuses a secure DSN without TLS options, so "tls" isn't required: its defaults apply
+        if ($isSecure && is_array($connection)) {
+            $options['connection'] = $connection + ['tls' => []];
+        }
+
         // the root topic is all a producer needs, so it sends with the default settings without "producer"
         if (isset($options['topic'])) {
             $options['producer'] ??= [];
@@ -113,6 +122,12 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
             $config = (new Processor())->processConfiguration(new self(), [$options]);
         } catch (InvalidConfigurationException $exception) {
             throw new OptionsException($exception->getMessage(), 0, $exception);
+        }
+
+        if (!$isSecure && isset($config['connection']['tls'])) {
+            throw new OptionsException(
+                'Invalid configuration for path "options.connection.tls": It requires a "pulsar+ssl://" DSN.',
+            );
         }
 
         return $config;
@@ -171,11 +186,13 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
                     ->end()
                 )
                 ->arrayNode('tls')
-                    ->info('Requires a pulsar+ssl:// DSN. The files must exist.')
+                    ->info('Requires a pulsar+ssl:// DSN, which uses these defaults without it. The files must exist.')
                     ->children()
                         ->append(self::nonEmptyStringNode('cert')->info('Path to the client certificate.'))
                         ->append(self::nonEmptyStringNode('key')->info('Path to the client private key.'))
-                        ->append(self::nonEmptyStringNode('cacert')->info('Path to the trusted CA certificates.'))
+                        ->append(self::nonEmptyStringNode('cacert')
+                            ->info('Path to the trusted CA certificates. Unset, the system\'s are used.')
+                        )
                         ->booleanNode('verify_peer')
                             ->info('Check that a trusted CA issued the broker\'s certificate.')
                             ->defaultTrue()

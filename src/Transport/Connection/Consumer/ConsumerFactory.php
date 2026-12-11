@@ -65,7 +65,7 @@ class ConsumerFactory
      */
     public function createOptions(?array $queueNames = null): ConsumerOptions
     {
-        $consumerOptions = ConnectionOptionsFactory::configure(new ConsumerOptions(), $this->dsn, $this->getConfig());
+        $consumerOptions = ConnectionOptionsFactory::configure(new ConsumerOptions(), $this->getConfig());
 
         if (null !== $name = $this->getName()) {
             $consumerOptions->setConsumerName($name);
@@ -259,6 +259,6 @@ class ConsumerFactory
      */
     private function getConfig(): array
     {
-        return $this->config ??= PulsarTransportConfiguration::process($this->options);
+        return $this->config ??= PulsarTransportConfiguration::process($this->dsn, $this->options);
     }
 }

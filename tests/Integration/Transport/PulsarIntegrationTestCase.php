@@ -49,12 +49,13 @@ abstract class PulsarIntegrationTestCase extends TestCase
     }
 
     /**
-     * @return array{jwt_token: string}
+     * @return array{jwt_token: string, tls: array{cert: string, key: string, cacert: string}}
      */
     protected function getConnectionConfig(): array
     {
         return [
             'jwt_token' => $this->pulsarClient->getToken(),
+            'tls' => $this->pulsarClient->getTlsConfig(),
         ];
     }
 

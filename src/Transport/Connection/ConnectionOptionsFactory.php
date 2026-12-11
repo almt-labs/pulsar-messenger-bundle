@@ -10,8 +10,8 @@ use Pulsar\TLSOptions;
 
 /**
  * Applies the shared "connection" config (timeout, JWT, proxy, TLS) to producer and consumer options. It receives the
- * config processed by `PulsarTransportConfiguration`, so the defaults are already filled in; it checks what the tree
- * can't: that TLS goes with a `pulsar+ssl://` DSN and that its files exist.
+ * config processed by `PulsarTransportConfiguration`, so the defaults are already filled in; it checks what the
+ * tree can't: that the TLS files exist.
  *
  * @phpstan-import-type PulsarConfig from PulsarTransportConfiguration
  * @phpstan-import-type PulsarTlsConfig from PulsarTransportConfiguration
@@ -28,12 +28,8 @@ final class ConnectionOptionsFactory
      *
      * @throws OptionsException
      */
-    public static function configure(
-        Options $clientOptions,
-        #[\SensitiveParameter]
-        string $dsn,
-        array $config = [],
-    ): Options {
+    public static function configure(Options $clientOptions, array $config = []): Options
+    {
         $connectionConfig = $config['connection'] ?? null;
 
         if (null === $connectionConfig) {
@@ -50,31 +46,20 @@ final class ConnectionOptionsFactory
             $clientOptions->setProxyUrl($proxyUrl);
         }
 
-        if (null !== $tlsOptions = self::createTlsOptions($dsn, $connectionConfig['tls'] ?? null)) {
-            $clientOptions->setTLS($tlsOptions);
+        if (null !== $tlsConfig = $connectionConfig['tls'] ?? null) {
+            $clientOptions->setTLS(self::createTlsOptions($tlsConfig));
         }
 
         return $clientOptions;
     }
 
     /**
-     * @param PulsarTlsConfig|null $tlsConfig
+     * @param PulsarTlsConfig $tlsConfig
      *
      * @throws OptionsException
      */
-    private static function createTlsOptions(#[\SensitiveParameter] string $dsn, ?array $tlsConfig): ?TLSOptions
+    private static function createTlsOptions(array $tlsConfig): TLSOptions
     {
-        if (null === $tlsConfig) {
-            return null;
-        }
-
-        $options = new TLSOptions('', '');
-        $options->setUrl($dsn);
-
-        if (!$options->isTLS()) {
-            throw new OptionsException('TLS options provided but DSN does not indicate a secure connection.');
-        }
-
         $cert = $tlsConfig['cert'] ?? '';
         if (!empty($cert) && !file_exists($cert)) {
             throw new OptionsException(sprintf('TLS certificate file "%s" does not exist.', $cert));
@@ -94,12 +79,16 @@ final class ConnectionOptionsFactory
         $verifyHost = $tlsConfig['verify_host'];
 
         $tlsOptions = new TLSOptions($cert, $key);
-        $tlsOptions->setUrl($dsn);
         if (!empty($cacert)) {
             $tlsOptions->setTrustCertsFilePath($cacert);
+        } else {
+            // PHP rejects the client's default, an empty path, with a ValueError; without it, it uses the system's CAs
+            unset($tlsOptions->data['cafile']);
         }
         $tlsOptions->setAllowInsecureConnection(!$verifyPeer);
         $tlsOptions->setValidateHostname($verifyHost);
+        // the client allows any self-signed certificate, even an untrusted one, so verify_peer would check nothing
+        $tlsOptions->offsetSet('allow_self_signed', !$verifyPeer);
 
         return $tlsOptions;
     }
