@@ -17,7 +17,7 @@ use Symfony\Component\Messenger\Stamp\StampInterface;
  *
  * If not explicitly set, the Pulsar client may automatically generate a sequence ID.
  *
- * ⚠️ Important:
+ * Important:
  * - De-duplication must be enabled on the broker/topic to have any effect.
  * - The sequence ID is scoped to the producer, not globally across the topic.
  *

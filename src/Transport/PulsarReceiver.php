@@ -211,9 +211,13 @@ final class PulsarReceiver implements ListableReceiverInterface, QueueReceiverIn
     }
 
     /**
-     * The body of `get()` (null: every configured topic) and `getFromQueues()`.
+     * Receives at most one message, for `get()` and `getFromQueues()`.
      *
-     * @param list<string>|null $queueNames
+     * Returns an empty list when no message arrives in time. On any client error, it closes the connection, so the
+     * next call creates a new one, and throws a TransportException.
+     *
+     * @param list<string>|null $queueNames the topics to read (null: every configured topic, as `get()` does); the
+     *                                      connection keeps the queues of its first call until `close()`
      *
      * @return iterable<Envelope>
      *

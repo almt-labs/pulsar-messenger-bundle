@@ -144,19 +144,6 @@ class ProducerFactory
     }
 
     /**
-     * Processes the options on first use and not in the constructor: `PulsarTransportFactory` builds this factory for
-     * every transport, so a consumer-only transport must not fail before a `PulsarSender` method is called.
-     *
-     * @return PulsarConfig
-     *
-     * @throws OptionsException
-     */
-    protected function getConfig(): array
-    {
-        return $this->config ??= PulsarTransportConfiguration::process($this->dsn, $this->options);
-    }
-
-    /**
      * @return PulsarProducerConfig
      *
      * @throws OptionsException
@@ -167,6 +154,19 @@ class ProducerFactory
             ?? throw new OptionsException(
                 'No producer configured for Pulsar transport. Set "topic" at the root of its options, or "producer".'
             );
+    }
+
+    /**
+     * Processes the options on first use and not in the constructor: `PulsarTransportFactory` builds this factory for
+     * every transport, so a consumer-only transport must not fail before a `PulsarSender` method is called.
+     *
+     * @return PulsarConfig
+     *
+     * @throws OptionsException
+     */
+    protected function getConfig(): array
+    {
+        return $this->config ??= PulsarTransportConfiguration::process($this->dsn, $this->options);
     }
 
     /**
