@@ -104,7 +104,7 @@ In this repository, `make dump-reference` prints it in color (it needs
 | `consumer.subscription.name` | | Required. The name of the group of workers that reads the topic. Workers of the same group share the messages, and each group gets its own copy of every message |
 | `consumer.subscription.type` | `Shared` | How the subscription's workers split the messages. `Shared`: each message goes to any of them. `Key_Shared`: messages with the same key go to the same worker. `Failover`: one worker gets them all, and another takes over if it stops. `Exclusive`: only one worker can connect. `Failover` and `Exclusive` ignore delays, retry delays included |
 | `consumer.subscription.initial_position` | `Earliest` | Where a new subscription starts: `Earliest` also reads the messages already in the topic, `Latest` only the ones sent from then on. It has no effect once the subscription exists |
-| `consumer.receive_queue_size` | `100` | How many messages of each topic a worker receives ahead. Other workers can't handle them meanwhile, so lower it when the handlers are slow. On a failure transport, it also limits how many messages the `messenger:failed:*` commands find, see [Failure transport](#failure-transport) |
+| `consumer.receive_queue_size` | `100` | How many messages of each topic a worker receives ahead. Other workers can't handle them meanwhile, so lower it when the handlers are slow. |
 | `consumer.receive_reconnect.max_attempts` | `0` | How many times to reconnect when the connection is lost while receiving messages; `0` never reconnects. It doesn't apply to acknowledging. Off by default, see [Slow handlers](#slow-handlers) |
 | `consumer.receive_reconnect.interval` | `1` | Seconds to wait between two attempts. The first one is immediate |
 | `consumer.retry.topic_mode` | `derived` | `derived` or `same`. See [Retries](#retries) |
@@ -272,9 +272,10 @@ messages to the same failure topic, and the broker accepts only one connected pr
 would fail to send theirs.
 
 The `consumer` section is for `messenger:failed:show`, `messenger:failed:retry` and `messenger:failed:remove`, which
-read the failure topic. To find the messages, the transport receives the waiting ones without acknowledging them, up to
-`consumer.receive_queue_size` (100 by default). Raise it on this transport if more messages can wait there: the commands
-don't see the others, nor count them.
+read the failure topic. To find the messages, the transport receives the waiting ones without acknowledging them, until
+none has come for about 2 seconds, and keeps them in memory. It stops earlier when it has enough: `--max` messages (50
+by default) for `messenger:failed:show`, or the message with the ID you asked for. `--stats` without `--max` and
+`messenger:failed:remove --all` receive every message.
 
 It uses `consumer.retry.topic_mode: same` because the failure topic doesn't have the problem `derived` solves. `derived`
 is for topics that several subscriptions read, typically several applications: each subscription retries its own failed
@@ -282,6 +283,32 @@ messages on its own retry topic, so a retry doesn't reach the other subscription
 The failure topic belongs to one application and has a single `Exclusive` subscription, so no other subscription can
 receive its retries.
 
+
+### Message count
+
+The transport doesn't count its messages, so `messenger:stats` reports every Pulsar transport as `Unable to get message
+count`, and the `messenger:failed:*` commands don't show how many messages are pending.
+
+The Pulsar client can't ask the broker for a count. The only way would be to receive every waiting message without
+acknowledging it, count them, and close the consumer so that the broker delivers them again. That has too many problems,
+mostly because `messenger:stats` counts every transport, including the ones your workers are reading:
+
+- **It takes messages from the workers.** Until the command finishes, no worker gets the messages it received.
+- **The count is wrong.** It leaves out the messages that the workers already hold.
+- **It conflicts with a running worker.** An `Exclusive` subscription accepts only one consumer, so the command fails
+  while a worker is connected. On a `Failover` subscription, the command can take over from the worker, and the messages
+  that the worker already held are delivered again.
+- **It is slow and uses a lot of memory.** Every message is transferred and kept in memory just to be counted, and the
+  client waits about 2 seconds at the end to be sure that nothing else is coming.
+- **It fails on a transport that only sends.** Without a `consumer` section there is nothing to receive with, and one
+  such transport makes the whole `messenger:stats` command fail.
+
+To know how many messages are waiting, ask the broker, which doesn't touch them. `msgBacklog` is the backlog of each
+subscription:
+
+```bash
+pulsar-admin topics stats persistent://my-tenant/my-namespace/my-topic
+```
 
 ## Serializer
 

@@ -14,8 +14,13 @@ use Pulsar\Message;
  */
 final class ConsumerConnection
 {
-    /** @var Message[] */
+    // how long search() goes without a message before it considers the queue empty
+    private const SEARCH_IDLE_SECONDS = 2;
+
+    /** @var array<string, Message> by message ID */
     private array $messages = [];
+
+    private bool $isEveryMessageFound = false;
 
     /**
      * @param array<string, mixed> $logContext identifies the connection in the logs
@@ -39,6 +44,7 @@ final class ConsumerConnection
 
         // cached messages belong to the old consumer; after a reconnect the broker redelivers them
         $this->messages = [];
+        $this->isEveryMessageFound = false;
     }
 
     /**
@@ -59,11 +65,11 @@ final class ConsumerConnection
     {
         $this->consumer->ack($message);
 
-        $this->removeFromCache($message);
+        unset($this->messages[$message->getMessageId()]);
     }
 
     /**
-     * @return Message[]
+     * @return list<Message>
      *
      * @throws IOException
      * @throws OptionsException
@@ -76,13 +82,7 @@ final class ConsumerConnection
             throw new OptionsException('Limit must be a positive integer.');
         }
 
-        $allMessages = $this->findAll();
-
-        if (null === $limit) {
-            return $allMessages;
-        }
-
-        return array_slice($allMessages, 0, $limit);
+        return array_values($this->search(limit: $limit));
     }
 
     /**
@@ -92,33 +92,20 @@ final class ConsumerConnection
      */
     public function find(mixed $id): ?Message
     {
-        foreach ($this->findAll() as $message) {
-            if ($message->getMessageId() === $id) {
-                return $message;
-            }
-        }
-
-        return null;
+        return is_string($id) ? $this->search(id: $id)[$id] ?? null : null;
     }
 
     /**
-     * @throws IOException
-     * @throws RuntimeException
-     * @throws MessageNotFound
-     */
-    public function getMessageCount(): int
-    {
-        return count($this->findAll());
-    }
-
-    /**
-     * @return Message[]
+     * Receives the waiting messages without acknowledging them, until there are `$limit` of them or the one with `$id`
+     * is found. Without either, it receives all of them.
+     *
+     * @return array<string, Message> by message ID
      *
      * @throws RuntimeException
      * @throws IOException
      * @throws MessageNotFound
      */
-    private function findAll(): array
+    private function search(?int $limit = null, ?string $id = null): array
     {
         // This method is used by several commands that operate on the failed queue.
         //
@@ -127,24 +114,40 @@ final class ConsumerConnection
         // remains pending acknowledgment (ack) or rejection, so subsequent calls
         // to receive() within the same process will not return those messages again.
         //
-        // To ensure that subsequent calls to findAll() have access to the same
+        // To ensure that subsequent calls to search() have access to the same
         // messages retrieved by the first call, the messages are cached in an
-        // entity property and reused on subsequent calls.
-        if (!empty($this->messages)) {
-            return $this->messages;
+        // entity property and reused on subsequent calls. A call that needs more
+        // messages than the cache has receives the missing ones.
+        if ([] === $this->messages) {
+            $this->isEveryMessageFound = false;
         }
 
-        while (null !== $message = $this->receiveOrNull()) {
-            $this->messages[] = $message;
+        // A null doesn't mean that the queue is empty: the client also returns it at once when it
+        // reads something that isn't a message (for example after each batch of receive_queue_size
+        // messages). So the queue is empty only when no message has come for a while.
+        $lastMessageAt = microtime(true);
+
+        while (
+            !$this->isEveryMessageFound
+            && (null === $limit || count($this->messages) < $limit)
+            && (null === $id || !isset($this->messages[$id]))
+        ) {
+            if (null !== $message = $this->receiveOrNull()) {
+                $this->messages[$message->getMessageId()] = $message;
+                $lastMessageAt = microtime(true);
+            } elseif (microtime(true) - $lastMessageAt >= self::SEARCH_IDLE_SECONDS) {
+                $this->isEveryMessageFound = true;
+            }
         }
 
-        return $this->messages;
+        return array_slice($this->messages, 0, $limit);
     }
 
     /**
-     * Returns the next message, or null when the queue is empty. It never waits for a message, because Messenger's
-     * worker expects `get()` to return at once. The client reports an empty queue as a `MessageNotFound` with the
-     * `Ignore` code; any other code is a real error and is rethrown.
+     * Returns the next message, or null when none has come yet. The client waits up to one second for it: a worker
+     * gets a message as soon as it arrives, and a longer wait would delay its lower-priority transports. The client
+     * reports an empty queue as a `MessageNotFound` with the `Ignore` code; any other code is a real error and is
+     * rethrown.
      *
      * @throws RuntimeException
      * @throws IOException
@@ -160,17 +163,6 @@ final class ConsumerConnection
             }
 
             throw $exception;
-        }
-    }
-
-    private function removeFromCache(Message $message): void
-    {
-        foreach ($this->messages as $key => $cachedMessage) {
-            if ($cachedMessage->getMessageId() === $message->getMessageId()) {
-                unset($this->messages[$key]);
-
-                break;
-            }
         }
     }
 }

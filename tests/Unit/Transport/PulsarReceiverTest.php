@@ -231,19 +231,6 @@ final class PulsarReceiverTest extends TestCase
         }
     }
 
-    public function testGetMessageCountTurnsAConnectionErrorIntoATransportException(): void
-    {
-        $previous = new ConnectException('Connection refused');
-        $this->consumerFactory->method('create')->willThrowException($previous);
-
-        try {
-            $this->createReceiver()->getMessageCount();
-            self::fail('A TransportException was expected.');
-        } catch (TransportException $ex) {
-            self::assertSame($previous, $ex->getPrevious());
-        }
-    }
-
     /**
      * @param array<string, mixed> $consumerConfig
      * @param array<string, mixed> $expected

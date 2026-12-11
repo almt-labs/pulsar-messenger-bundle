@@ -27,7 +27,7 @@ use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
  */
 final class PulsarTestClient
 {
-    // the consumer waits up to 3 seconds for each receive, so this allows a few attempts
+    // the consumer waits up to 1 second for each receive, so this allows a few attempts
     public const RECEIVE_TIMEOUT_SECONDS = 15;
 
     /**

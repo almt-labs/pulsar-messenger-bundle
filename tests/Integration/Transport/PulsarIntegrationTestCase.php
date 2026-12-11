@@ -76,7 +76,7 @@ abstract class PulsarIntegrationTestCase extends TestCase
     {
         // the client rounds the delivery time down to the second, so the delay can be up to 1 second shorter
         self::assertGreaterThanOrEqual(self::DELAY_SECONDS - 1, $elapsedSeconds);
-        // the broker checks delayed messages every second and a receive waits up to 3 seconds
+        // the broker checks delayed messages every second and a receive waits up to 1 second
         self::assertLessThan(self::DELAY_SECONDS + 4, $elapsedSeconds);
     }
 }

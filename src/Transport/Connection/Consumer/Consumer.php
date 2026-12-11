@@ -21,7 +21,7 @@ use Pulsar\Util\Packer;
  * It extends the original consumer and overrides only what has to change:
  *   - `receive` is copied from the original, with two changes: it no longer calls
  *     `executeInternalNack`, so the client never sends `REDELIVER_UNACKNOWLEDGED_MESSAGES`
- *     commands, and it waits for incoming messages for up to three seconds instead of
+ *     commands, and it waits for incoming messages for up to one second instead of
  *     deriving the timeout from `$nackRedeliveryDelay` (`getWaitSeconds`).
  *   - `nack` throws: failed messages are published to a retry topic instead. The inherited
  *     `nack` would queue the message in `$nackMessageQueue`, which `receive` no longer reads.
@@ -57,7 +57,7 @@ class Consumer extends PulsarConsumer
         }
 
         try {
-            $response = $this->eventloop->wait(3);
+            $response = $this->eventloop->wait(1);
         } catch (IOException $e) {
             $response = null;
 

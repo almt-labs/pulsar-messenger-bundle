@@ -40,7 +40,7 @@ final class ConsumeMessagesCommandTest extends MessengerFunctionalTestCase
 
     private const FAILED_SUBSCRIPTION = 'functional-test';
 
-    // the receiver waits up to 3 seconds for each receive, so this allows a few attempts
+    // the receiver waits up to 1 second for each receive, so this allows a few attempts
     private const IDLE_TIME_LIMIT_SECONDS = 8;
 
     /**

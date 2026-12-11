@@ -308,29 +308,16 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
         self::assertEmpty($this->getMessageIds($receiver->all()));
     }
 
-    public function testGetMessageCountReturnsTheNumberOfUnackedMessages(): void
+    public function testAllReturnsMoreMessagesThanTheReceiveQueueSize(): void
     {
-        $receiver = $this->createReceiver();
+        $receiver = $this->createReceiver(['receive_queue_size' => 10]);
 
-        $messages = $this->getMessages();
+        $publishedMessageIds = [];
+        for ($i = 0; $i < 60; ++$i) {
+            $publishedMessageIds[] = $this->publish(new TestMessage((string) $i));
+        }
 
-        $publishedMessageIds['first'] = $this->publish($messages['first']);
-        $publishedMessageIds['second'] = $this->publish($messages['second']);
-        $publishedMessageIds['third'] = $this->publish($messages['third']);
-
-        self::assertSame(3, $receiver->getMessageCount());
-
-        $receiver->ack($this->findEnvelope($receiver, $publishedMessageIds['second']));
-
-        self::assertSame(2, $receiver->getMessageCount());
-
-        $receiver->reject($this->findEnvelope($receiver, $publishedMessageIds['first']));
-
-        self::assertSame(1, $receiver->getMessageCount());
-
-        $receiver->ack($this->findEnvelope($receiver, $publishedMessageIds['third']));
-
-        self::assertSame(0, $receiver->getMessageCount());
+        self::assertEqualsCanonicalizing($publishedMessageIds, $this->getMessageIds($receiver->all()));
     }
 
     /**

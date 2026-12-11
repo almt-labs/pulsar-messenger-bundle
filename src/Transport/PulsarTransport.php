@@ -4,7 +4,6 @@ namespace AlmtLabs\MessengerPulsarBundle\Transport;
 
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
-use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
 use Symfony\Component\Messenger\Transport\Receiver\QueueReceiverInterface;
 use Symfony\Component\Messenger\Transport\TransportInterface;
 
@@ -12,11 +11,13 @@ use Symfony\Component\Messenger\Transport\TransportInterface;
  * Receives the producer side (sender), the consumer side (receiver) and the sender of the consumer's retries (retry
  * sender) from `PulsarTransportFactory`. Each one connects only on the first call of one of its methods, so a transport
  * can be used only to produce or only to consume.
+ *
+ * It deliberately doesn't implement `MessageCountAwareInterface`, so `messenger:stats` doesn't count its messages: the
+ * only way would be to receive them all, which takes them from the workers (see "Message count" in the README).
  */
 final class PulsarTransport implements
     TransportInterface,
     ListableReceiverInterface,
-    MessageCountAwareInterface,
     QueueReceiverInterface
 {
     public function __construct(
@@ -66,11 +67,6 @@ final class PulsarTransport implements
     public function find(mixed $id): ?Envelope
     {
         return $this->receiver->find($id);
-    }
-
-    public function getMessageCount(): int
-    {
-        return $this->receiver->getMessageCount();
     }
 
     /**

@@ -17,11 +17,10 @@ use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
 use Symfony\Component\Messenger\Exception\TransportException;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
 use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
-use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
 use Symfony\Component\Messenger\Transport\Receiver\QueueReceiverInterface;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 
-final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwareInterface, QueueReceiverInterface
+final class PulsarReceiver implements ListableReceiverInterface, QueueReceiverInterface
 {
     private ?ConsumerConnection $consumerConnection = null;
 
@@ -204,24 +203,6 @@ final class PulsarReceiver implements ListableReceiverInterface, MessageCountAwa
             }
 
             return $this->createEnvelope($message);
-        } catch (ConnectException|IOException|MessageNotFound|OptionsException|RuntimeException  $exception) {
-            $this->close();
-
-            throw new TransportException($exception->getMessage(), 0, $exception);
-        }
-    }
-
-    /**
-     * Returns the number of messages waiting to be handled.
-     *
-     * In some systems, this may be an approximate number.
-     *
-     * @throws TransportException If there is an issue communicating with the transport
-     */
-    public function getMessageCount(): int
-    {
-        try {
-            return $this->getConsumerConnection()->getMessageCount();
         } catch (ConnectException|IOException|MessageNotFound|OptionsException|RuntimeException  $exception) {
             $this->close();
 

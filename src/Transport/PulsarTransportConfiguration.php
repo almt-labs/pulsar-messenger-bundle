@@ -253,8 +253,7 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
                 ->integerNode('receive_queue_size')
                     ->info(
                         'How many messages of each topic a worker receives ahead. Other workers can\'t handle them '
-                        .'meanwhile, so lower it when the handlers are slow. On a failure transport, it also limits '
-                        .'how many messages the messenger:failed:* commands find.'
+                        .'meanwhile, so lower it when the handlers are slow.'
                     )
                     ->min(1)
                     ->defaultValue(100)
