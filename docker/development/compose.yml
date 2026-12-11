@@ -1,6 +1,29 @@
 name: messenger-pulsar
 
 services:
+    # Creates the missing self-signed certificates of the broker and the client in the tls volume, then exits. It uses
+    # the Pulsar image, which has openssl, and runs as root to write to the new volume. Every user can read the keys,
+    # since pulsar and app run as other users: they are for local use only.
+    certs:
+        image: apachepulsar/pulsar:${PULSAR_VERSION}
+        user: root
+        volumes:
+            - tls:/tls
+        command:
+            - bash
+            - -c
+            - |
+                set -e
+                for name in broker client; do
+                    if [ -f "/tls/$$name.cert.pem" ] && [ -f "/tls/$$name.key.pem" ]; then
+                        continue
+                    fi
+                    openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=$$name" \
+                        -addext "subjectAltName=DNS:pulsar,DNS:localhost" \
+                        -keyout "/tls/$$name.key.pem" -out "/tls/$$name.cert.pem"
+                    chmod 644 "/tls/$$name.key.pem" "/tls/$$name.cert.pem"
+                done
+
     pulsar:
         image: apachepulsar/pulsar:${PULSAR_VERSION}
         ports:
@@ -8,8 +31,7 @@ services:
             - "127.0.0.1:6651:6651"
         volumes:
             - app_data:/pulsar/data
-            # created by `make certs`
-            - ./tls:/tls:ro
+            - tls:/tls:ro
         environment:
             PULSAR_PREFIX_advertisedAddress: "pulsar"
             PULSAR_PREFIX_authenticationEnabled: "true"
@@ -29,15 +51,55 @@ services:
             PULSAR_PREFIX_defaultRetentionSizeInMB: "1024"
             PULSAR_PREFIX_backlogQuotaDefaultLimitGB: "1"
             PULSAR_PREFIX_backlogQuotaDefaultLimitSecond: "-1"
-            # The broker pings every client connection at this interval and closes it if no answer comes within the
-            # next one (default 30). The PHP client answers only while it reads the socket, so an idle connection is
-            # closed after 10 to 20 seconds, and the next send reconnects (ProducerReconnector).
-            PULSAR_PREFIX_keepAliveIntervalSeconds: "5"
+            # for the healthcheck
+            PULSAR_ADMIN_TOKEN: ${PULSAR_ADMIN_TOKEN}
+        depends_on:
+            certs:
+                condition: service_completed_successfully
         command: >
             bash -c "
               bin/apply-config-from-env.py conf/standalone.conf &&
               bin/pulsar standalone
             "
+        healthcheck:
+            test:
+                - CMD-SHELL
+                - >-
+                    bin/pulsar-admin
+                    --auth-plugin org.apache.pulsar.client.impl.auth.AuthenticationToken
+                    --auth-params "token:$$PULSAR_ADMIN_TOKEN"
+                    brokers healthcheck
+            interval: 2s
+            timeout: 30s
+            retries: 60
+
+    # Creates the tenants and namespaces set in TENANTS and NAMESPACES (space-separated) once Pulsar is healthy, then
+    # exits. One that already exists is skipped, so it can run again on the broker's data.
+    pulsar-provision:
+        image: apachepulsar/pulsar:${PULSAR_VERSION}
+        environment:
+            PULSAR_ADMIN_TOKEN: ${PULSAR_ADMIN_TOKEN}
+            TENANTS: ${TENANTS}
+            NAMESPACES: ${NAMESPACES}
+        command:
+            - bash
+            - -c
+            - |
+                set -e
+                create() {
+                    echo "Creating the $$1 $$2..."
+                    if ! output=$$(bin/pulsar-admin --admin-url http://pulsar:8080 \
+                        --auth-plugin org.apache.pulsar.client.impl.auth.AuthenticationToken \
+                        --auth-params "token:$$PULSAR_ADMIN_TOKEN" "$$1s" create "$$2" 2>&1); then
+                        echo "$$output"
+                        echo "$$output" | grep -q "already exist" || return 1
+                    fi
+                }
+                for tenant in $$TENANTS; do create tenant "$$tenant"; done
+                for namespace in $$NAMESPACES; do create namespace "$$namespace"; done
+        depends_on:
+            pulsar:
+                condition: service_healthy
 
     dekaf:
         image: visortelle/dekaf:${DEKAF_VERSION}
@@ -47,7 +109,7 @@ services:
             DEKAF_PUBLIC_BASE_URL: http://localhost:8090
             DEKAF_PULSAR_WEB_URL: http://pulsar:8080
             DEKAF_PULSAR_BROKER_URL: pulsar://pulsar:6650
-            DEKAF_DEFAULT_PULSAR_AUTH: '{"type":"jwt","token":"${DEKAF_TOKEN}"}'
+            DEKAF_DEFAULT_PULSAR_AUTH: '{"type":"jwt","token":"${DEKAF_TOKEN:-}"}'
         depends_on:
             - pulsar
 
@@ -72,7 +134,11 @@ services:
             - pulsar
         volumes:
             - ../../:/app
+            # the client certificates (MESSENGER_TLS_DIR)
+            - tls:/tls:ro
 
 volumes:
     app_data:
         name: pulsar_data
+    # the certificates, created by the certs service
+    tls:

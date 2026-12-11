@@ -7,8 +7,8 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 
 /**
- * Runs against the Pulsar broker of the Docker stack (`MESSENGER_TRANSPORT_DSN`), in the `almt-labs/test` namespace
- * that `make pulsar-provision` creates.
+ * Runs against the Pulsar broker of the test stack (`MESSENGER_TRANSPORT_DSN`, `docker/test/compose.yml`), in its
+ * `almt-labs/test` namespace.
  *
  * Each test drives one side through Messenger (the bus or `messenger:consume`) and does the other side with
  * `$pulsarClient`, the raw client, so it never goes through the other half of the transport.

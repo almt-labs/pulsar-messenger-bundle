@@ -14,11 +14,11 @@ framework:
                     topic: "persistent://almt-labs/dlq/pulsar-messenger-bundle"
                     connection: &connection
                         jwt_token: "%env(MESSENGER_TOKEN)%"
-                        # the self-signed certificates that `make certs` creates
+                        # the self-signed certificates that the certs service of the stack creates
                         tls:
-                            cert: "%kernel.project_dir%/docker/development/tls/client.cert.pem"
-                            key: "%kernel.project_dir%/docker/development/tls/client.key.pem"
-                            cacert: "%kernel.project_dir%/docker/development/tls/broker.cert.pem"
+                            cert: "%env(MESSENGER_TLS_DIR)%/client.cert.pem"
+                            key: "%env(MESSENGER_TLS_DIR)%/client.key.pem"
+                            cacert: "%env(MESSENGER_TLS_DIR)%/broker.cert.pem"
                     producer:
                         compression_type: ZSTD
                     consumer:

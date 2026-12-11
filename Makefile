@@ -1,9 +1,12 @@
 SHELL := /bin/bash
 .SILENT:
+# The values are for make itself (e.g. PULSAR_ADMIN_TOKEN in pulsar-admin). Docker Compose reads the env files of each
+# stack itself (DOCKER_COMPOSE, DOCKER_COMPOSE_TEST), and an exported variable would win over them, so only the
+# variables below are exported: a command-line variable (e.g. XDEBUG_MODE=off) is exported too, so it wins.
 -include .env
 -include .env.dev
 -include .env.local
-export
+export XDEBUG_MODE
 
 export HOST_UID:=$(shell id --user)
 export HOST_USER:=$(shell id --user --name)
@@ -22,9 +25,12 @@ SERVICE_APP=app
 SERVICE_PULSAR=pulsar
 SERVICE_DEKAF=dekaf
 
-DOCKER_COMPOSE_FILE=docker/development/compose.yml
+DOCKER_COMPOSE=docker compose --file docker/development/compose.yml --env-file .env --env-file .env.dev \
+	$(if $(wildcard .env.local),--env-file .env.local)
+DOCKER_COMPOSE_TEST=docker compose --file docker/test/compose.yml --env-file .env --env-file .env.test \
+	$(if $(wildcard .env.test.local),--env-file .env.test.local)
 
-TLS_DIR=docker/development/tls
+TEST_PULSAR_LOG=var/log/pulsar-test.log
 
 .PHONY: help
 
@@ -50,8 +56,6 @@ help:
 	@echo '                           Options:'
 	@echo '                             ${COLOR_ITEM}service=${COLOR_VAL}VAL${COLOR_RESET} (optional) ${COLOR_DEFAULT_VAL}[default: all services will be executed]${COLOR_RESET}'
 	@echo '                             ${COLOR_ITEM}options=${COLOR_VAL}VAL${COLOR_RESET} (optional)'
-	@echo ''
-	@echo '  ${COLOR_ITEM}certs${COLOR_RESET}                  Create the self-signed TLS certificates of the broker and the client, if they are missing'
 	@echo ''
 	@echo '  ${COLOR_ITEM}up${COLOR_RESET}                     Start the application'
 	@echo ''
@@ -98,8 +102,6 @@ help:
 	@echo '  ${COLOR_ITEM}pulsar-create-token${COLOR_RESET}    Create a new token'
 	@echo '                           Options:'
 	@echo '                             ${COLOR_ITEM}subject=${COLOR_VAL}VAL${COLOR_RESET}     (mandatory) Subject for the token'
-	@echo ''
-	@echo '  ${COLOR_ITEM}pulsar-provision${COLOR_RESET}       Wait for Pulsar to be ready, create the tenants and namespaces set in TENANTS and NAMESPACES, and enable deduplication on the namespaces set in DEDUPLICATION_NAMESPACES'
 	@echo ''
 	@echo '  ${COLOR_ITEM}pulsar-reset${COLOR_RESET}           Remove the Pulsar data volume, restart the containers and provision Pulsar again'
 	@echo ''
@@ -151,10 +153,10 @@ help:
 	@echo ''
 	@echo '  ${COLOR_ITEM}check${COLOR_RESET}                  Run requirements, lint, security and test'
 	@echo ''
-	@echo '  ${COLOR_ITEM}test${COLOR_RESET}                   Run the test command'
+	@echo '  ${COLOR_ITEM}test${COLOR_RESET}                   Run the tests on their own Pulsar broker, started empty for each run and removed at the end (the unit tests run without it)'
 	@echo '                           Options:'
 	@echo '                             ${COLOR_ITEM}target=${COLOR_VAL}VAL${COLOR_RESET}  The folder or file to be tested (optional) ${COLOR_DEFAULT_VAL}[default: all test suites]${COLOR_RESET}'
-	@echo '                             ${COLOR_ITEM}suite=${COLOR_VAL}VAL${COLOR_RESET}   The test suite to be executed (values: unit, integration, functional) (optional)'
+	@echo '                             ${COLOR_ITEM}suite=${COLOR_VAL}VAL${COLOR_RESET}   The test suite to be executed (values: unit, integration, functional, or several separated by commas) (optional)'
 	@echo '                             ${COLOR_ITEM}filter=${COLOR_VAL}VAL${COLOR_RESET}  The regex of the tests to be executed, quoted for the shell (optional)'
 	@echo '                             ${COLOR_ITEM}opt=${COLOR_VAL}VAL${COLOR_RESET}     (values: any phpunit options) (optional)'
 	@echo ''
@@ -165,33 +167,25 @@ help:
 
 
 # Docker targets
-.PHONY: build rebuild certs up down run exec bash shell log
+.PHONY: build rebuild up down run exec bash shell log
 
 build:
-	DOCKER_BUILDKIT=1 docker compose --file $(DOCKER_COMPOSE_FILE) build $(options) $(if $(service),$(service),)
+	DOCKER_BUILDKIT=1 $(DOCKER_COMPOSE) build $(options) $(if $(service),$(service),)
 
 rebuild:
 	$(CMAKE) build options="--no-cache $(options)"
 
-certs: $(TLS_DIR)/broker.cert.pem $(TLS_DIR)/client.cert.pem
-
-# Every user can read the keys, since the Pulsar container runs as another user. They are for local use only.
-$(TLS_DIR)/%.cert.pem:
-	mkdir --parents $(TLS_DIR)
-	openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=$*" -addext "subjectAltName=DNS:pulsar,DNS:localhost" -keyout $(TLS_DIR)/$*.key.pem -out $@
-	chmod 644 $(TLS_DIR)/$*.key.pem $@
-
-up: certs
-	docker compose --file $(DOCKER_COMPOSE_FILE) up --detach
+up:
+	$(DOCKER_COMPOSE) up --detach
 
 down:
-	docker compose --file $(DOCKER_COMPOSE_FILE) down
+	$(DOCKER_COMPOSE) down
 
-run: certs
-	docker compose --file $(DOCKER_COMPOSE_FILE) run --rm $(if $(service),$(service),$(SERVICE_APP)) $(cmd)
+run:
+	$(DOCKER_COMPOSE) run --rm $(if $(service),$(service),$(SERVICE_APP)) $(cmd)
 
 exec:
-	docker compose --file $(DOCKER_COMPOSE_FILE) exec $(if $(service),$(service),$(SERVICE_APP)) $(cmd)
+	$(DOCKER_COMPOSE) exec $(if $(service),$(service),$(SERVICE_APP)) $(cmd)
 
 bash:
 	$(CMAKE) run cmd="/bin/bash $(cmd)"
@@ -200,7 +194,7 @@ shell:
 	$(CMAKE) run cmd="/bin/sh $(cmd)"
 
 log:
-	docker compose --file $(DOCKER_COMPOSE_FILE) logs $(service)
+	$(DOCKER_COMPOSE) logs $(service)
 
 # Compound targets:
 .PHONY: deploy refresh
@@ -209,14 +203,13 @@ deploy:
 	$(CMAKE) build
 	$(CMAKE) refresh
 	$(CMAKE) up
-	$(CMAKE) pulsar-provision
 
 refresh:
 	$(CMAKE) dependency
 	$(CMAKE) cache
 
 # Pulsar targets:
-.PHONY: pulsar pulsar-admin pulsar-create-token pulsar-provision pulsar-reset
+.PHONY: pulsar pulsar-admin pulsar-create-token pulsar-reset
 
 pulsar:
 	$(CMAKE) exec service=${SERVICE_PULSAR} cmd="bin/pulsar ${cmd}"
@@ -227,29 +220,10 @@ pulsar-admin:
 pulsar-create-token:
 	$(CMAKE) pulsar cmd="tokens create --secret-key '${PULSAR_SECRECT_KEY}' $(if $(subject),--subject ${subject})"
 
-pulsar-provision:
-	@echo "${COLOR_SESSION}Starting the provisioning.${COLOR_RESET}";
-	@echo "${COLOR_VAL}Waiting for Pulsar to be ready...${COLOR_RESET}";
-	@until docker compose --file $(DOCKER_COMPOSE_FILE) logs $(SERVICE_PULSAR) 2>/dev/null | grep -q "messaging service is ready"; do sleep 3; done
-	@for value in $(subst ",,$(TENANTS)); do \
-		echo "${COLOR_ITEM}Creating the tenant $$value...${COLOR_RESET}"; \
-		$(CMAKE) pulsar-admin cmd="tenants create $$value" || true; \
-	done;
-	@for value in $(subst ",,$(NAMESPACES)); do \
-		echo "${COLOR_ITEM}Creating the namespace $$value...${COLOR_RESET}"; \
-		$(CMAKE) pulsar-admin cmd="namespaces create $$value" || true; \
-	done;
-	@for value in $(subst ",,$(DEDUPLICATION_NAMESPACES)); do \
-		echo "${COLOR_ITEM}Enabling deduplication on the namespace $$value...${COLOR_RESET}"; \
-		$(CMAKE) pulsar-admin cmd="namespaces set-deduplication $$value --enable"; \
-	done;
-	@echo "${COLOR_SESSION}Provisioning finished.${COLOR_RESET}"; \
-
 pulsar-reset:
 	$(CMAKE) down
 	docker volume rm pulsar_data
 	$(CMAKE) up
-	$(CMAKE) pulsar-provision
 
 # App targets:
 .PHONY: symfony php composer console dependency cache dump-reference
@@ -305,8 +279,19 @@ security:
 	@docker container run --rm --interactive -v $(CURDIR):/app --workdir=/app aquasec/trivy:latest fs /app
 
 test: XDEBUG_MODE = debug,coverage
+# The unit tests don't need the broker
+test: TEST_RUN_OPTIONS = $(if $(filter-out unit,$(suite))$(if $(suite),,$(if $(filter tests/Unit%,$(target)),,broker)),,--no-deps)
 test:
-	$(CMAKE) run XDEBUG_MODE=$(XDEBUG_MODE) cmd="bin/phpunit $(target) $(if $(suite),--testsuite=$(suite),) $(if $(filter),--filter='$(filter)',) $(opt)"
+	compose="$(DOCKER_COMPOSE_TEST)"; \
+	clean() { \
+		mkdir --parents $(dir $(TEST_PULSAR_LOG)); \
+		$$compose logs --no-color pulsar pulsar-provision > $(TEST_PULSAR_LOG) 2>&1; \
+		$$compose down --volumes --remove-orphans > /dev/null 2>&1; \
+	}; \
+	$$compose down --volumes --remove-orphans > /dev/null 2>&1; \
+	trap clean EXIT; \
+	trap 'exit 130' INT TERM; \
+	$$compose run --rm $(TEST_RUN_OPTIONS) $(SERVICE_APP) bin/phpunit $(target) $(if $(suite),--testsuite=$(suite),) $(if $(filter),--filter='$(filter)',) $(opt)
 
 check: requirements lint security test
 

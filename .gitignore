@@ -1,9 +1,6 @@
 /vendor/
 /var/
 
-# certificates of the development stack (make certs)
-/docker/development/tls/
-
 # local overrides of the env files
 /.env.local
 /.env.*.local

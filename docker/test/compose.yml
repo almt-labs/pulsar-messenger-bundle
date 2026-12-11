@@ -1,0 +1,46 @@
+# The stack of `make test`, which starts it for each run and removes it at the end. It is its own project, with its own
+# network, so it can run next to the development stack, whose services it extends.
+name: pulsar-messenger-bundle-test
+
+services:
+    # Creates the certificates of the test stack in its own tls volume, the same way as the development stack
+    certs:
+        extends:
+            file: ../development/compose.yml
+            service: certs
+
+    pulsar:
+        extends:
+            file: ../development/compose.yml
+            service: pulsar
+        # Only the app container connects to it, through the stack's network
+        ports: !reset []
+        # No data volume: each run starts on an empty broker
+        volumes: !override
+            - tls:/tls:ro
+        environment:
+            # The broker pings every client connection at this interval and closes it if no answer comes within the
+            # next one (default 30). The PHP client answers only while it reads the socket, so an idle connection is
+            # closed after 5 to 10 seconds, and the next send reconnects (see PulsarIntegrationTestCase::IDLE_SECONDS).
+            PULSAR_PREFIX_keepAliveIntervalSeconds: "5"
+            PULSAR_PREFIX_brokerDeduplicationEnabled: "true"
+
+    # Creates the tenants and namespaces of the tests, then exits
+    pulsar-provision:
+        extends:
+            file: ../development/compose.yml
+            service: pulsar-provision
+
+    app:
+        extends:
+            file: ../development/compose.yml
+            service: app
+        environment:
+            APP_ENV: test
+        depends_on: !override
+            pulsar-provision:
+                condition: service_completed_successfully
+
+volumes:
+    # the certificates, created by the certs service; `make test` removes it with the stack, so each run has new ones
+    tls:

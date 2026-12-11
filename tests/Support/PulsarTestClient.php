@@ -31,8 +31,6 @@ final class PulsarTestClient
     // the consumer waits up to 1 second for each receive, so this allows a few attempts
     public const RECEIVE_TIMEOUT_SECONDS = 15;
 
-    private const TLS_DIR = __DIR__.'/../../docker/development/tls';
-
     /**
      * @var list<Producer|Consumer>
      */
@@ -42,15 +40,21 @@ final class PulsarTestClient
         private readonly string $dsn,
         #[\SensitiveParameter]
         private readonly string $token,
+        private readonly string $tlsDir,
     ) {
     }
 
     /**
-     * Reads `MESSENGER_TRANSPORT_DSN` and `MESSENGER_TOKEN` (set in `.env.test`) and skips the test without them.
+     * Reads `MESSENGER_TRANSPORT_DSN`, `MESSENGER_TOKEN` (set in `.env.test`) and `MESSENGER_TLS_DIR` (set in `.env`)
+     * and skips the test without them.
      */
     public static function fromEnv(): self
     {
-        return new self(self::getEnv('MESSENGER_TRANSPORT_DSN'), self::getEnv('MESSENGER_TOKEN'));
+        return new self(
+            self::getEnv('MESSENGER_TRANSPORT_DSN'),
+            self::getEnv('MESSENGER_TOKEN'),
+            self::getEnv('MESSENGER_TLS_DIR'),
+        );
     }
 
     public function getDsn(): string
@@ -64,17 +68,17 @@ final class PulsarTestClient
     }
 
     /**
-     * The `connection.tls` option of a transport that connects to the same broker, with the certificates that
-     * `make certs` creates.
+     * The `connection.tls` option of a transport that connects to the same broker, with the certificates that the certs
+     * service of the test stack creates.
      *
      * @return array{cert: string, key: string, cacert: string}
      */
     public function getTlsConfig(): array
     {
         return [
-            'cert' => self::TLS_DIR.'/client.cert.pem',
-            'key' => self::TLS_DIR.'/client.key.pem',
-            'cacert' => self::TLS_DIR.'/broker.cert.pem',
+            'cert' => $this->tlsDir.'/client.cert.pem',
+            'key' => $this->tlsDir.'/client.key.pem',
+            'cacert' => $this->tlsDir.'/broker.cert.pem',
         ];
     }
 

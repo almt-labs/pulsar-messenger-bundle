@@ -20,26 +20,27 @@ the forked consumer) in detail. Read it before changing the transport.
 
 ## Setup
 
-### With Docker and Make (recommended)
-
-You need Docker with Compose and GNU Make.
+Everything runs in Docker. You need Docker with Compose and GNU Make.
 
 ```bash
 make deploy
 ```
 
 This builds the PHP image, installs the Composer packages, clears the cache, starts the stack and creates the Pulsar
-tenants and namespaces. The stack in `docker/development/compose.yml` has three services:
+tenants and namespaces. The stack in `docker/development/compose.yml` has five services:
 
 - `app`: PHP 8.2 CLI with the Symfony CLI, Composer, Xdebug and zstd. The repository is mounted at `/app`, and the
   container runs with your user and group IDs, so the files it writes belong to you.
 - `pulsar`: a standalone Pulsar with JWT authentication, on `127.0.0.1:6650`, and with TLS too on `127.0.0.1:6651`. The
-  TLS port requires a client certificate. The demo and the tests use it. `make certs` creates the certificates in
-  `docker/development/tls/`, and `make up` and `make run` call it.
+  TLS port requires a client certificate. The demo uses it.
+- `certs`: runs before `pulsar` and creates the missing self-signed certificates in the stack's `tls` volume, then
+  exits. `pulsar` and `app` mount it at `/tls`.
 - `dekaf`: a web UI for Pulsar, on <http://localhost:8090>.
+- `pulsar-provision`: waits for `pulsar` to be healthy, creates the missing tenants and namespaces set in `TENANTS` and
+  `NAMESPACES` in `.env.dev`, then exits. `make up` starts it.
 
-The Makefile loads `.env`, `.env.dev` and `.env.local`. The JWTs and the secret key in `.env.dev` are for the local
-broker only.
+The development stack reads `.env`, `.env.dev` and `.env.local`; the test stack reads `.env`, `.env.test` and
+`.env.test.local`. Each has its own secret key and JWTs, for its local broker only.
 
 `make help` lists every target. The ones you'll use most:
 
@@ -72,25 +73,6 @@ The publish command has options to try other scenarios:
 To build the image with another PHP version, set `PHP_VERSION` in `.env.local` (for example `PHP_VERSION=8.4`) and
 run `make build service=app`.
 
-### Without Docker
-
-You need PHP 8.2 or later with `bcmath` (and `zstd` or `zlib` to try those compression types), Composer, and
-optionally the [Symfony CLI](https://symfony.com/download) for the requirements and security checks.
-
-```bash
-composer install
-```
-
-The unit tests, PHPStan and PHP-CS-Fixer need nothing else. The integration and functional tests need a Pulsar
-broker with JWT authentication: the simplest is the one from the Docker stack (`docker compose --file
-docker/development/compose.yml --env-file .env --env-file .env.dev up --detach pulsar`, after `make certs` and
-before `make pulsar-provision`). The test DSN in `.env.test` and the broker's advertised address both use the hostname
-`pulsar`, so add it to your hosts file:
-
-```
-127.0.0.1 pulsar
-```
-
 ## Tests
 
 | Suite | Needs a broker | Command |
@@ -100,10 +82,13 @@ before `make pulsar-provision`). The test DSN in `.env.test` and the broker's ad
 | `functional` | yes | `make test suite=functional` |
 
 Run all three with `make test`. Other options: `target=path/to/Test.php`, `filter='regex'` and `opt="..."` (any
-PHPUnit option). Without Docker, run `vendor/bin/phpunit --testsuite unit`, and so on.
+PHPUnit option).
 
-The broker suites need the `almt-labs/test` namespace with deduplication enabled, which `make pulsar-provision`
-creates. Every test uses its own topics, so the suites can run again without cleaning up the broker.
+`make test` runs on its own stack, `docker/test/compose.yml`, so the development stack can stay up. It has its own
+certificates, in its own `tls` volume, which its `certs` service creates the same way as the development one. Its Pulsar
+has the settings the tests need and no data volume: each run starts an empty broker and removes it at the end. The
+broker's logs of the last run are in `var/log/pulsar-test.log`. The unit tests alone don't start Pulsar. Run
+`make test` only once at a time: a second run removes the broker of the first.
 
 - **Unit** tests one class, with the Pulsar client mocked. `tests/Unit/` mirrors `src/`.
 - **Integration** tests `PulsarSender`, `PulsarReceiver` and `PulsarRetrySender` against the broker, built directly
@@ -125,17 +110,6 @@ matching bug in the receiver could hide each other. `AGENTS.md` has the details.
 | `make requirements` | Check the Composer platform and Symfony requirements |
 | `make security` | Composer audit, Symfony security check and a Trivy scan |
 | `make check` | All of the above, and the tests |
-
-Without Docker:
-
-```bash
-php vendor/bin/php-cs-fixer check --diff
-php vendor/bin/phpstan analyse
-composer check-platform-reqs
-symfony local:check:requirements
-composer audit
-symfony local:check:security
-```
 
 Code style:
 

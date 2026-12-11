@@ -6,8 +6,8 @@ use AlmtLabs\MessengerPulsarBundle\Tests\Support\PulsarTestClient;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Runs against the Pulsar broker of the Docker stack (`MESSENGER_TRANSPORT_DSN`), in the `almt-labs/test` namespace
- * that `make pulsar-provision` creates with deduplication enabled.
+ * Runs against the Pulsar broker of the test stack (`MESSENGER_TRANSPORT_DSN`, `docker/test/compose.yml`), which has
+ * deduplication enabled, in its `almt-labs/test` namespace.
  * Each test uses its own topic, so tests don't see each other's messages.
  *
  * The other side of each test doesn't go through the other half of the transport but through `$pulsarClient`, the raw
@@ -23,7 +23,7 @@ abstract class PulsarIntegrationTestCase extends TestCase
 
     /**
      * Longer than the time the broker takes to close an idle connection: it pings every `keepAliveIntervalSeconds`
-     * (5 in `docker/development/compose.yml`) and closes the connection when no answer came by the next ping, so
+     * (5 in `docker/test/compose.yml`) and closes the connection when no answer came by the next ping, so
      * after 5 to 10 seconds. The margin keeps the test from racing the broker's second ping.
      */
     protected const IDLE_SECONDS = 11;

@@ -18,7 +18,7 @@ The tests are in `tests/` (namespace `AlmtLabs\MessengerPulsarBundle\Tests\`). `
 
 ## Test strategy
 
-`phpunit.dist.xml` defines the `unit`, `integration` and `functional` suites and counts `src` in coverage. `tests/Unit/` mirrors the `src/` path (e.g. `tests/Unit/Transport/Connection/Producer/ProducerConnectionTest.php`, namespace `AlmtLabs\MessengerPulsarBundle\Tests\Unit\Transport\Connection\Producer`). The `integration` (`tests/Integration/`) and `functional` (`tests/Functional/`) suites both need the Pulsar broker of the Docker stack and a provisioned `almt-labs/test` namespace (`make pulsar-provision` creates it with deduplication enabled). Run them with `make test suite=integration` and `make test suite=functional`.
+`phpunit.dist.xml` defines the `unit`, `integration` and `functional` suites and counts `src` in coverage. `tests/Unit/` mirrors the `src/` path (e.g. `tests/Unit/Transport/Connection/Producer/ProducerConnectionTest.php`, namespace `AlmtLabs\MessengerPulsarBundle\Tests\Unit\Transport\Connection\Producer`). The `integration` (`tests/Integration/`) and `functional` (`tests/Functional/`) suites both need a Pulsar broker: `make test` starts the one of the test stack, `docker/test/compose.yml` (see **Commands**). Run them with `make test suite=integration` and `make test suite=functional`.
 
 ### What each suite answers
 
@@ -64,25 +64,28 @@ Each test drives **one** side through the code under test and does the **other**
 
 ## Commands
 
-Everything runs through Docker via the `Makefile`. `docker/development/compose.yml` has three services:
+Everything runs through Docker via the `Makefile`. `docker/development/compose.yml` has five services:
 
 - `app`, built from the `app_dev` stage of `Dockerfile` (PHP 8.2 CLI + Symfony CLI, with the Xdebug and zstd extensions; runs as `www-data` remapped to the host UID/GID) with the repo root mounted at `/app`. It depends on `pulsar`, so any `make run` also starts Pulsar.
-- `pulsar`, a standalone Apache Pulsar (`PULSAR_VERSION` in `.env`) with JWT token authentication, on `127.0.0.1:6650`, and with TLS on `127.0.0.1:6651` (mutual: it requires the client certificate), which the dev and test envs use. Its data is in the `pulsar_data` volume. `make certs` (which `make up` and `make run` call) creates the missing self-signed certificates in `docker/development/tls/`, which Git ignores.
+- `pulsar`, a standalone Apache Pulsar (`PULSAR_VERSION` in `.env`) with JWT token authentication, on `127.0.0.1:6650`, and with TLS on `127.0.0.1:6651` (mutual: it requires the client certificate), which the dev env uses. Its data is in the `pulsar_data` volume. It depends on `certs`, a one-shot service (Pulsar image, run as root) that creates the missing self-signed certificates in the `tls` volume, which `pulsar` and `app` mount read-only at `/tls` (`MESSENGER_TLS_DIR` in `.env`, read by `messenger.yaml` and `PulsarTestClient`). Everything runs in Docker: nothing on the host has the certificates.
 - `dekaf`, a web UI for Pulsar on `http://localhost:8090`.
+- `pulsar-provision`, a one-shot service (Pulsar image) that waits for `pulsar` to be healthy (its `pulsar-admin brokers healthcheck`) and creates the `TENANTS` and `NAMESPACES` of `.env.dev` (read with `env_file`), skipping those that already exist. `make up` (so `make deploy` and `make pulsar-reset` too) starts it in the background; after you change `NAMESPACES`, run `make up` again. `app` doesn't depend on it, so `make run` doesn't wait for it.
 
-The Makefile loads `.env`, `.env.dev` and `.env.local`, so `APP_ENV`/`APP_DEBUG` and the Pulsar tokens come from there.
+`make test` uses another stack, `docker/test/compose.yml` (its own Compose project, so the dev stack can stay up), whose services extend the dev ones. Test-only broker settings go there (`keepAliveIntervalSeconds: 5`, broker-wide deduplication). Its `certs` service extends the dev one and writes to the test stack's own `tls` volume, which `make test` removes with the stack, so each run has new certificates. Its `pulsar` publishes no port and has no data volume, and its `pulsar-provision` extends the dev one and reads `TENANTS` and `NAMESPACES` from `.env.test` (the `almt-labs/test` namespace); its `app` depends on it, so the tests start once it is done.
+
+Each stack reads its own env files: the Makefile runs the dev stack with `--env-file .env --env-file .env.dev` (and `.env.local` if it exists, `DOCKER_COMPOSE`) and the test stack with `--env-file .env --env-file .env.test` (and `.env.test.local`, `DOCKER_COMPOSE_TEST`). `.env.test` has its own `PULSAR_SECRECT_KEY`, and its `BROKER_CLIENT_TOKEN`, `PULSAR_ADMIN_TOKEN` and `MESSENGER_TOKEN` are signed with it, so the test broker refuses the dev tokens; a new token for it needs that key. The Makefile also loads `.env`, `.env.dev` and `.env.local` for its own use (e.g. `PULSAR_ADMIN_TOKEN` in `make pulsar-admin`), but exports only `XDEBUG_MODE` and `HOST_*`: an exported variable would win over the `--env-file` values, so the dev values would reach the test stack.
 
 - `make build` / `make rebuild`: build the image (pass `service=` and `options=`)
 - `make up` / `make down`, `make log`
 - `make run cmd="..."` runs in a new container, and `make exec cmd="..."` runs in the running one; `make bash` / `make shell` open a shell
 - `make symfony cmd="..."` runs the Symfony CLI in the `app` container; `make composer cmd="..."` and `make console cmd="..."` go through it (`symfony composer`, `symfony console`)
 - `make dependency` deletes `vendor/` and runs `composer install`; `make cache` clears the cache; `make refresh` runs dependency + cache; `make deploy` = build + refresh + up
-- Pulsar: `make pulsar cmd="..."` and `make pulsar-admin cmd="..."` run `bin/pulsar`/`bin/pulsar-admin` in the `pulsar` container (`pulsar-admin` authenticates with `PULSAR_ADMIN_TOKEN`); `make pulsar-create-token subject=...` creates a JWT; `make pulsar-provision` waits for Pulsar, creates the `TENANTS` and `NAMESPACES` from the env files and enables deduplication on the `DEDUPLICATION_NAMESPACES`; `make pulsar-reset` stops the stack and deletes the `pulsar_data` volume
+- Pulsar: `make pulsar cmd="..."` and `make pulsar-admin cmd="..."` run `bin/pulsar`/`bin/pulsar-admin` in the `pulsar` container (`pulsar-admin` authenticates with `PULSAR_ADMIN_TOKEN`); `make pulsar-create-token subject=...` creates a JWT; `make pulsar-reset` stops the stack and deletes the `pulsar_data` volume
 - `make stan opt="..."` (uses `phpstan.dist.neon`; a local `phpstan.neon` override is git-ignored)
 - `make cs-fixer` only checks (`php-cs-fixer check --diff`) and takes `cmd=`, not `opt=`: `make cs-fixer cmd="check --diff path/to/File.php"` checks one file. `make cs-fixer-fix opt="..."` fixes files. Both run on the whole project unless you give a path; to check or fix only the files you changed, pass their paths.
 - `make lint` (cs-fixer check + stan), `make requirements` (Composer platform and Symfony requirements), `make security` (Composer audit, Symfony security check and a Trivy filesystem scan), `make check` (requirements + lint + security)
 - Xdebug 3 is installed in the image (`docker/php/conf.d/xdebug.ini`). `XDEBUG_MODE` is read as an env var when PHP starts, and it flows from the Makefile's env files through Compose into the container. `.env.dev` sets `debug`, and the `test` target overrides it with `debug,coverage`. `.env.test` has no effect on it. To override it for one command, pass it as a make variable (`make test XDEBUG_MODE=off`), since a shell env var loses to the values in the env files. To change your own default, set it in `.env.local`. It connects to `host.docker.internal:9003` and starts with every request. `.vscode/launch.json` maps `/app` to the workspace; for PhpStorm, the server name is `messenger-pulsar`.
-- `make test target=path/to/Test.php suite=unit|integration|functional filter='regex' opt="..."` runs `bin/phpunit`; `filter` is wrapped in single quotes, so regex characters like `|` are safe (it cannot itself contain a single quote)
+- `make test target=path/to/Test.php suite=unit|integration|functional filter='regex' opt="..."` runs `bin/phpunit`; `filter` is wrapped in single quotes, so regex characters like `|` are safe (it cannot itself contain a single quote). It starts an empty broker, saves its logs to `var/log/pulsar-test.log` and removes it at the end, so run it only once at a time. `suite=unit` or a `target` under `tests/Unit` doesn't start the broker; `suite=integration,functional` starts it once for both
 
 ## Code style
 

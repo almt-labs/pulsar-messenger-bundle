@@ -25,19 +25,13 @@ jobs:
             PULSAR_VERSION: ${{ matrix.pulsar }}
             # For make: a variable in MAKEFLAGS counts as a command-line variable, so it wins over the values the
             # Makefile includes from the env files (an environment variable would lose) and over the test target's
-            # XDEBUG_MODE, and it is exported to docker compose. Xdebug is only for local debugging.
-            MAKEFLAGS: PHP_VERSION=${{ matrix.php }} PULSAR_VERSION=${{ matrix.pulsar }} XDEBUG_MODE=off
+            # XDEBUG_MODE, and it is exported to docker compose, where it wins over the --env-file values. Xdebug is
+            # only for local debugging. APP_DEBUG=0 overrides the APP_DEBUG=1 of .env.test: the tests run without
+            # debug, as a fresh cache never needs the rebuild on config changes that debug gives locally.
+            MAKEFLAGS: PHP_VERSION=${{ matrix.php }} PULSAR_VERSION=${{ matrix.pulsar }} XDEBUG_MODE=off APP_DEBUG=0
         steps:
             - name: Checkout code
               uses: actions/checkout@v4
-
-            - name: Create the TLS certificates
-              run: make certs
-
-            - name: Start Pulsar
-              run: >
-                  docker compose --file docker/development/compose.yml --env-file .env --env-file .env.dev
-                  up --detach pulsar
 
             - name: Build the app image
               run: make build service=app
@@ -48,18 +42,13 @@ jobs:
             - name: Unit tests
               run: make test suite=unit
 
-            - name: Provision Pulsar
-              run: make pulsar-provision
-
-            - name: Integration tests
-              run: make test suite=integration
-
-            - name: Functional tests
-              run: make test suite=functional
+            # One step, so the broker starts only once
+            - name: Integration and functional tests
+              run: make test suite=integration,functional
 
             - name: Pulsar logs
               if: failure()
-              run: make log service=pulsar
+              run: cat var/log/pulsar-test.log
 
     checks:
         name: Requirements, lint and security
