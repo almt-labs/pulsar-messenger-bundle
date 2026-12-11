@@ -85,32 +85,128 @@ php bin/console almt-labs:pulsar:config:dump-reference
 In this repository, `make dump-reference` prints it in color (it needs
 [`pygmentize`](https://pygments.org/docs/cmdline/) on your computer).
 
-| Option | Default | Description |
-|---|---|---|
-| `topic` | | Topic of both sides. Like every topic option, it must be a full name: `persistent://tenant/namespace/topic` |
-| `connection.connect_timeout` | `10` | How many seconds the producer, the consumer and the retry producers wait for their connection to the broker that serves the topic to open, on each connect and reconnect. It doesn't limit how long a send or a receive takes |
-| `connection.jwt_token` | | JWT used to authenticate |
-| `connection.proxy_url` | | The proxy to reach the topic's broker through, for example `pulsar://proxy:6650`. The host and the port are required. The DSN's host is still contacted first |
-| `connection.tls.cert` / `key` / `cacert` | | Paths to the client certificate, its private key and the trusted CA certificates (unset, the system's are used). `cert` and `key` must be set together (they can be the same file). Requires a `pulsar+ssl://` DSN, and the files must exist |
-| `connection.tls.verify_peer` / `verify_host` | `true` | Check that a trusted CA issued the broker's certificate / that the certificate is for the broker's host name |
-| `producer.name` | | Identifies the producer in the broker's stats. Must be unique per topic: while a producer is connected, the broker refuses another with the same name, so only one process at a time can send with the transport. Leave it unset when several processes send to the topic, such as concurrent PHP-FPM workers or several instances. Unset, the client generates a random name for each connection. Required to deduplicate with `MessageSequenceIdStamp`, see [Sending](#sending) |
-| `producer.topic` | | Set it here or at the root, not in both |
-| `producer.compression_type` | `NONE` | `NONE`, `ZLIB` or `ZSTD` |
-| `producer.initial_subscription_name` | | Creates this subscription with the producer, so no message is lost before a consumer subscribes |
-| `producer.send_reconnect.max_attempts` | `3` | How many times to reconnect and send again when the connection is lost while sending; `0` never reconnects. See [Sending](#sending) |
-| `producer.send_reconnect.interval` | `1` | Seconds to wait between two attempts. The first one is immediate |
-| `consumer.name` | | Identifies the consumer in the broker's stats. Several workers can use the same name. Unset, the client generates a random one |
-| `consumer.topic` / `consumer.topics` | | One topic, or a list. Set one of them, or the root `topic` |
-| `consumer.subscription.name` | | Required. The name of the group of workers that reads the topic. Workers of the same group share the messages, and each group gets its own copy of every message |
-| `consumer.subscription.type` | `Shared` | How the subscription's workers split the messages. `Shared`: each message goes to any of them. `Key_Shared`: messages with the same key go to the same worker. `Failover`: one worker gets them all, and another takes over if it stops. `Exclusive`: only one worker can connect. `Failover` and `Exclusive` ignore delays, retry delays included |
-| `consumer.subscription.initial_position` | `Earliest` | Where a new subscription starts: `Earliest` also reads the messages already in the topic, `Latest` only the ones sent from then on. It has no effect once the subscription exists |
-| `consumer.receive_queue_size` | `100` | How many messages of each topic a worker receives ahead. Other workers can't handle them meanwhile, so lower it when the handlers are slow. |
-| `consumer.receive_reconnect.max_attempts` | `0` | How many times to reconnect when the connection is lost while receiving messages; `0` never reconnects. It doesn't apply to acknowledging. Off by default, see [Slow handlers](#slow-handlers) |
-| `consumer.receive_reconnect.interval` | `1` | Seconds to wait between two attempts. The first one is immediate |
-| `consumer.retry.topic_mode` | `derived` | `derived` or `same`. See [Retries](#retries) |
-| `consumer.retry.producer.compression_type` | `NONE` | `NONE`, `ZLIB` or `ZSTD` |
-| `consumer.retry.producer.send_reconnect.max_attempts` | `3` | How many times to reconnect and send again when the connection is lost while sending a retry; `0` never reconnects. See [Retries](#retries) |
-| `consumer.retry.producer.send_reconnect.interval` | `1` | Seconds to wait between two attempts. The first one is immediate |
+It prints:
+
+```yaml
+# framework.messenger.transports.<name>.options of a Pulsar transport
+options:
+
+    # The topic of both sides. Set it here or in "producer"/"consumer", not in both.
+    topic:                ~ # Example: 'persistent://public/default/my-topic'
+
+    # Shared by the producer, the consumer and the retry producers.
+    connection:
+
+        # How many seconds to wait for a connection to the broker to open, on each connect and reconnect. It doesn't limit how long a send or a receive takes.
+        connect_timeout:      10
+
+        # JWT used to authenticate.
+        jwt_token:            ~
+
+        # The proxy to reach the topic's broker through. The DSN's host is still contacted first.
+        proxy_url:            ~ # Example: 'pulsar://proxy:6650'
+
+        # Requires a pulsar+ssl:// DSN, which uses these defaults without it. The files must exist.
+        tls:
+
+            # Path to the client certificate. Requires "key".
+            cert:                 ~
+
+            # Path to the client private key. Requires "cert", and can be the same file.
+            key:                  ~
+
+            # Path to the trusted CA certificates. Unset, the system's are used.
+            cacert:               ~
+
+            # Check that a trusted CA issued the broker's certificate.
+            verify_peer:          true
+
+            # Check that the broker's certificate is for its host name.
+            verify_host:          true
+
+    # Optional when the topic is set at the root: without it, messages are sent with the defaults.
+    producer:
+
+        # Identifies the producer in the broker's stats. Only one connected producer per topic can use a name, so leave it unset (random) when several processes send. Required to deduplicate messages.
+        name:                 ~
+
+        # Set it here or at the root, not in both.
+        topic:                ~ # Example: 'persistent://public/default/my-topic'
+
+        # Creates this subscription with the producer, so no message is lost before a consumer.
+        initial_subscription_name: ~
+
+        # ZLIB and ZSTD need the zlib and zstd PHP extensions.
+        compression_type:     NONE # One of "NONE"; "ZLIB"; "ZSTD"
+
+        # Reconnects and sends again when the connection is lost while sending.
+        send_reconnect:
+
+            # How many times to reconnect before failing. 0 never reconnects.
+            max_attempts:         3
+
+            # Seconds to wait between two attempts. The first one is immediate.
+            interval:             1
+
+    # Required to consume.
+    consumer:
+
+        # Identifies the consumer in the broker's stats. Several workers can use the same name. Unset, it is random.
+        name:                 ~
+
+        # To read a single topic. Set here, in "topics", or "topic" at the root: only one of them.
+        topic:                ~ # Example: 'persistent://public/default/my-topic'
+
+        # To read several topics. Set here, in "topic", or "topic" at the root: only one of them.
+        topics:               []
+
+            # Examples:
+            # - 'persistent://public/default/a'
+            # - 'persistent://public/default/b'
+
+        # How many messages of each topic a worker receives ahead. Other workers can't handle them meanwhile, so lower it when the handlers are slow.
+        receive_queue_size:   100
+        subscription:         # Required
+
+            # The name of the group of workers that reads the topic. Workers of the same group share the messages, and each group gets its own copy of every message.
+            name:                 ~ # Required
+
+            # How the subscription's workers split the messages. "Shared": each message goes to any of them. "Key_Shared": messages with the same key go to the same worker. "Failover": one worker gets them all, and another takes over if it stops. "Exclusive": only one worker can connect. "Failover" and "Exclusive" ignore delays, retry delays included.
+            type:                 Shared # One of "Exclusive"; "Shared"; "Failover"; "Key_Shared"
+
+            # Where a new subscription starts: "Earliest" also reads the messages already in the topic, "Latest" only the ones sent from then on.
+            initial_position:     Earliest # One of "Earliest"; "Latest"
+
+        # Reconnects when the connection is lost while receiving, but not while acknowledging. Off by default until the client notices a connection lost while acknowledging (a pull request to the client will fix it). Until then, reconnecting would hide that a handler runs longer than the broker's keep-alive timeout, so its message is delivered again and again.
+        receive_reconnect:
+
+            # How many times to reconnect before failing. 0 never reconnects.
+            max_attempts:         0
+
+            # Seconds to wait between two attempts. The first one is immediate.
+            interval:             1
+
+        # Where and how failed messages are sent again. Messenger's "retry_strategy" decides whether and when.
+        retry:
+
+            # "derived" retries on <topic>-<subscription>-retry, "same" on the original topic.
+            topic_mode:           derived # One of "derived"; "same"
+
+            # The producers that send the retries. They have no topic option (see "topic_mode"), and no name option: the client names each one randomly, so several workers can send retries to the same topic.
+            producer:
+
+                # ZLIB and ZSTD need the zlib and zstd PHP extensions.
+                compression_type:     NONE # One of "NONE"; "ZLIB"; "ZSTD"
+
+                # Reconnects and sends again when the connection is lost while sending.
+                send_reconnect:
+
+                    # How many times to reconnect before failing. 0 never reconnects.
+                    max_attempts:         3
+
+                    # Seconds to wait between two attempts. The first one is immediate.
+                    interval:             1
+```
 
 ## Sending
 
