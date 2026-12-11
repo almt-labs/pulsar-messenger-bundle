@@ -36,7 +36,7 @@ final class ConsumeMessagesCommandTest extends MessengerFunctionalTestCase
     private const RECEIVER = 'consumer';
 
     // the subscription of the `consumer` transport in `config/packages/messenger.yaml`
-    private const RECEIVER_SUBSCRIPTION = 'messenger-pulsar';
+    private const RECEIVER_SUBSCRIPTION = 'pulsar-messenger-bundle';
 
     private const FAILED_SUBSCRIPTION = 'functional-test';
 

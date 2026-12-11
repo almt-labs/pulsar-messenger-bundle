@@ -11,7 +11,7 @@ framework:
                     # avoid that an interactively retried message exhausts the retry limit and gets dropped
                     max_retries: 10
                 options:
-                    topic: "persistent://almt-labs/dlq/messenger-pulsar"
+                    topic: "persistent://almt-labs/dlq/pulsar-messenger-bundle"
                     connection: &connection
                         jwt_token: "%env(MESSENGER_TOKEN)%"
                         # the self-signed certificates that `make certs` creates
@@ -23,7 +23,7 @@ framework:
                         compression_type: ZSTD
                     consumer:
                         subscription:
-                            name: "messenger-pulsar"
+                            name: "pulsar-messenger-bundle"
                             # Pulsar delays messages only on Shared subscriptions, so the retries of messenger:failed:retry wait
                             type: "Shared"
                             initial_position: "Earliest"
@@ -41,7 +41,7 @@ framework:
                             - "persistent://almt-labs/notification/send-password-reset-email"
                             - "persistent://almt-labs/notification/dummy-message"
                         subscription:
-                            name: "messenger-pulsar"
+                            name: "pulsar-messenger-bundle"
                             type: "Shared"
                             initial_position: "Earliest"
                         retry:
@@ -82,10 +82,9 @@ when@test:
                         delay: 1000
                     options:
                         consumer:
-                            name: "messenger-pulsar"
                             topic: "%messenger_test.send_password_reset_email_topic%"
                             subscription:
-                                name: "messenger-pulsar"
+                                name: "pulsar-messenger-bundle"
                                 # Pulsar applies delayed delivery (used by the retries) only on Shared subscriptions
                                 type: "Shared"
                                 # a message dispatched before the worker subscribes is still received
@@ -98,7 +97,6 @@ when@test:
                     options:
                         topic: "%messenger_test.send_password_reset_email_topic%"
                         producer:
-                            name: "messenger-pulsar"
                             compression_type: ZSTD
 
             routing:
