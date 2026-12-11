@@ -141,7 +141,10 @@ final class PulsarRetrySender implements SenderInterface
         if (!isset($this->retryProducerConnections[$retryTopic])) {
             $producer = $this->retryProducerFactory->createForTopic($retryTopic);
 
-            $logContext = ['retry_topic' => $retryTopic];
+            $logContext = [
+                'dsn' => $this->retryProducerFactory->getDsn(),
+                'retry_topic' => $retryTopic,
+            ];
 
             $this->retryProducerConnections[$retryTopic] = new RetryProducerConnection(
                 $this->logger,

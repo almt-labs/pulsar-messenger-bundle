@@ -210,7 +210,7 @@ final class PulsarSenderTest extends TestCase
      */
     public static function connectionLogContextProvider(): iterable
     {
-        $context = ['topic' => self::TOPIC];
+        $context = ['dsn' => self::DSN, 'topic' => self::TOPIC];
 
         yield 'without a name' => [[], $context];
         yield 'with a name' => [['name' => 'my-name'], [...$context, 'producer' => 'my-name']];

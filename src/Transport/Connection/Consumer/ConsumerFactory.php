@@ -3,6 +3,7 @@
 namespace AlmtLabs\MessengerPulsarBundle\Transport\Connection\Consumer;
 
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\ConnectionOptionsFactory;
+use AlmtLabs\MessengerPulsarBundle\Transport\Connection\DsnSanitizer;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\RetryProducer\RetryProducerFactory;
 use AlmtLabs\MessengerPulsarBundle\Transport\PulsarTransportConfiguration;
 use Pulsar\ConsumerOptions;
@@ -91,6 +92,14 @@ class ConsumerFactory
         );
 
         return $consumerOptions;
+    }
+
+    /**
+     * The broker's address, for the logs. Without the DSN's credentials.
+     */
+    public function getDsn(): string
+    {
+        return DsnSanitizer::sanitize($this->dsn);
     }
 
     /**

@@ -71,6 +71,32 @@ final class PulsarRetrySenderTest extends TestCase
         self::assertSame('1:3:0', $envelope->last(TransportMessageIdStamp::class)?->getId());
     }
 
+    public function testConnectionLogsIdentifyTheConnection(): void
+    {
+        $retryProducer = $this->createStub(Producer::class);
+        $retryProducer->method('send')->willReturn('1:2:0');
+        $this->retryProducerFactory->method('createForTopic')->willReturn($retryProducer);
+
+        $logs = [];
+        $logger = $this->createStub(LoggerInterface::class);
+        $logger->method('debug')->willReturnCallback(
+            static function (string|\Stringable $message, array $context = []) use (&$logs): void {
+                $logs[] = [(string) $message, $context];
+            }
+        );
+
+        $retrySender = $this->createRetrySender(logger: $logger);
+        $retrySender->send($this->createReceivedEnvelope($this->createMessage()));
+        $retrySender->close();
+
+        $expected = ['dsn' => self::DSN, 'retry_topic' => self::TOPIC.'-sub-retry'];
+
+        self::assertSame([
+            ['Retry producer connection established.', $expected],
+            ['Retry producer connection closed.', $expected],
+        ], $logs);
+    }
+
     public function testSendReconnectsAfterAConnectionError(): void
     {
         $brokenRetryProducer = $this->createMock(Producer::class);

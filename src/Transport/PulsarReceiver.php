@@ -339,6 +339,7 @@ final class PulsarReceiver implements ListableReceiverInterface, QueueReceiverIn
             $consumerName = $this->consumerFactory->getName();
 
             $logContext = [
+                'dsn' => $this->consumerFactory->getDsn(),
                 'topics' => $this->consumerFactory->getTopics($queueNames),
                 'subscription' => $this->consumerFactory->getSubscriptionName(),
                 // without a configured name, the client generates a random one

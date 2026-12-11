@@ -267,7 +267,11 @@ final class PulsarReceiverTest extends TestCase
      */
     public static function connectionLogContextProvider(): iterable
     {
-        $context = ['topics' => [self::TOPIC, self::TOPIC.'-sub-retry'], 'subscription' => 'sub'];
+        $context = [
+            'dsn' => self::DSN,
+            'topics' => [self::TOPIC, self::TOPIC.'-sub-retry'],
+            'subscription' => 'sub',
+        ];
 
         yield 'without a name' => [[], $context];
         yield 'with a name' => [['name' => 'my-name'], [...$context, 'consumer' => 'my-name']];

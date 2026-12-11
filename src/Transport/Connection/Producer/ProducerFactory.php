@@ -3,6 +3,7 @@
 namespace AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer;
 
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\ConnectionOptionsFactory;
+use AlmtLabs\MessengerPulsarBundle\Transport\Connection\DsnSanitizer;
 use AlmtLabs\MessengerPulsarBundle\Transport\PulsarTransportConfiguration;
 use Pulsar\Exception\ConnectException;
 use Pulsar\Exception\IOException;
@@ -70,6 +71,14 @@ class ProducerFactory
             ?? $this->getConfig()['topic']
             // unreachable: PulsarTransportConfiguration requires the topic at the root or in "producer"
             ?? throw new OptionsException('No topic configured for the Pulsar producer.');
+    }
+
+    /**
+     * The broker's address, for the logs. Without the DSN's credentials.
+     */
+    public function getDsn(): string
+    {
+        return DsnSanitizer::sanitize($this->dsn);
     }
 
     /**

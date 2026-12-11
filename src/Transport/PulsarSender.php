@@ -139,6 +139,7 @@ final class PulsarSender implements SenderInterface
         $producerName = $this->producerFactory->getName();
 
         return [
+            'dsn' => $this->producerFactory->getDsn(),
             'topic' => $this->producerFactory->getTopic(),
             // without a configured name, the client generates a random one
             ...(null === $producerName ? [] : ['producer' => $producerName]),
