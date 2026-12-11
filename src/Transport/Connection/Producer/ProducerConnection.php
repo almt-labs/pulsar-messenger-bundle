@@ -12,7 +12,8 @@ use Pulsar\Producer;
 use Pulsar\Util\Helper;
 
 /**
- * Receives a producer that is already connected. `PulsarSender` creates it on first use.
+ * One connection to the broker: wraps a producer that is already connected, and lives until `close()`.
+ * `PulsarSender` creates it on first use, and creates a new one after an error.
  */
 class ProducerConnection
 {

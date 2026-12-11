@@ -10,7 +10,8 @@ use Pulsar\Exception\RuntimeException;
 use Pulsar\Message;
 
 /**
- * Receives a consumer that is already connected. `PulsarReceiver` creates it on first use.
+ * One connection to the broker: wraps a consumer that is already connected, and lives until `close()`.
+ * `PulsarReceiver` creates it on first use, and creates a new one after an error.
  */
 final class ConsumerConnection
 {
