@@ -284,7 +284,7 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
                         .'meanwhile, so lower it when the handlers are slow.'
                     )
                     ->min(1)
-                    ->defaultValue(100)
+                    ->defaultValue(50)
                 ->end()
                 ->arrayNode('subscription')
                     ->isRequired()

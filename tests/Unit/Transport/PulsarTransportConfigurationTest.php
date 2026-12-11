@@ -53,7 +53,7 @@ final class PulsarTransportConfigurationTest extends TestCase
                 'topic' => self::TOPIC,
                 'subscription' => ['name' => 'sub', 'type' => 'Shared', 'initial_position' => 'Earliest'],
                 'topics' => [],
-                'receive_queue_size' => 100,
+                'receive_queue_size' => 50,
                 'receive_reconnect' => ['max_attempts' => 0, 'interval' => 1],
                 // filled in without being set, so the consumer knows its retry topic mode
                 'retry' => [

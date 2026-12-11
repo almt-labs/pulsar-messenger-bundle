@@ -165,7 +165,7 @@ options:
             # - 'persistent://public/default/b'
 
         # How many messages of each topic a worker receives ahead. Other workers can't handle them meanwhile, so lower it when the handlers are slow.
-        receive_queue_size:   100
+        receive_queue_size:   50
         subscription:         # Required
 
             # The name of the group of workers that reads the topic. Workers of the same group share the messages, and each group gets its own copy of every message.

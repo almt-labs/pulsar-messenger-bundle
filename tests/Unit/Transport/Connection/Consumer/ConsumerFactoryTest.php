@@ -60,7 +60,7 @@ final class ConsumerFactoryTest extends TestCase
 
         self::assertSame((string) SubscriptionType::Shared, $options->getSubscriptionType());
         self::assertSame(InitialPosition::Earliest(), $options->getSubscriptionInitialPosition());
-        self::assertSame(100, $options->getReceiveQueueSize());
+        self::assertSame(50, $options->getReceiveQueueSize());
         self::assertSame(['status' => false, 'interval' => 1, 'limit' => 0], $options->getReconnectPolicy());
     }
 
