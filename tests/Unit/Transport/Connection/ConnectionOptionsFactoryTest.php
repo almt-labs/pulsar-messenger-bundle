@@ -159,11 +159,11 @@ final class ConnectionOptionsFactoryTest extends TestCase
     public static function invalidTlsConfigProvider(): iterable
     {
         yield 'missing cert' => [
-            ['connection' => ['tls' => ['cert' => self::MISSING_FILE]]],
+            ['connection' => ['tls' => ['cert' => self::MISSING_FILE, 'key' => __FILE__]]],
             sprintf('TLS certificate file "%s" does not exist.', self::MISSING_FILE),
         ];
         yield 'missing key' => [
-            ['connection' => ['tls' => ['key' => self::MISSING_FILE]]],
+            ['connection' => ['tls' => ['cert' => __FILE__, 'key' => self::MISSING_FILE]]],
             sprintf('TLS key file "%s" does not exist.', self::MISSING_FILE),
         ];
         yield 'missing cacert' => [

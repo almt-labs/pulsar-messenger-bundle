@@ -490,6 +490,14 @@ final class PulsarTransportConfigurationTest extends TestCase
             ['topic' => self::TOPIC, 'connection' => ['tls' => ['cacert' => '']]],
             'Invalid configuration for path "options.connection.tls.cacert": It cannot be an empty string.',
         ];
+        yield 'TLS certificate without a key' => [
+            ['topic' => self::TOPIC, 'connection' => ['tls' => ['cert' => '/cert.pem']]],
+            'Invalid configuration for path "options.connection.tls": "cert" and "key" must be set together.',
+        ];
+        yield 'TLS key without a certificate' => [
+            ['topic' => self::TOPIC, 'connection' => ['tls' => ['cert' => null, 'key' => '/key.pem']]],
+            'Invalid configuration for path "options.connection.tls": "cert" and "key" must be set together.',
+        ];
         yield 'empty initial subscription name' => [
             ['topic' => self::TOPIC, 'producer' => ['initial_subscription_name' => '']],
             'Invalid configuration for path "options.producer.initial_subscription_name": It cannot be an empty',
