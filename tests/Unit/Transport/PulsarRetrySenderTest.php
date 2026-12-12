@@ -150,6 +150,25 @@ final class PulsarRetrySenderTest extends TestCase
     }
 
     /**
+     * Unlike `PulsarSender`, a retry the broker discards is an error: the failed message, acknowledged after the
+     * retry is sent, would otherwise be lost.
+     */
+    public function testSendTurnsARetryDiscardedAsADuplicateIntoATransportException(): void
+    {
+        $this->createFactories(['consumer' => ['topic' => self::TOPIC, 'subscription' => ['name' => 'sub']]]);
+
+        $retryProducer = $this->createStub(Producer::class);
+        $retryProducer->method('send')->willReturn('-1:-1:0');
+
+        $this->retryProducerFactory->method('createForTopic')->willReturn($retryProducer);
+
+        $this->expectException(TransportException::class);
+        $this->expectExceptionMessage('The broker discarded the retry as a duplicate.');
+
+        $this->createRetrySender()->send($this->createReceivedEnvelope($this->createMessage()));
+    }
+
+    /**
      * Fails with a RuntimeException (e.g. no handshake), which is not a lost connection, so it isn't reconnected.
      */
     public function testSendClosesOnlyTheFailedRetryTopicProducerAfterAFailedSend(): void

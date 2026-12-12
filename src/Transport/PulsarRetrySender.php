@@ -67,11 +67,14 @@ final class PulsarRetrySender implements SenderInterface
 
         try {
             $retryMessageId = $this->producerReconnector->send(
-                fn (): string => $this->getRetryProducerConnection($retryTopic)->send($outgoingMessage),
+                fn (): ?string => $this->getRetryProducerConnection($retryTopic)->send($outgoingMessage),
                 fn () => $this->closeRetryProducerConnection($retryTopic),
                 [...$logContext],
                 $this->retryProducerFactory->getSendReconnect(),
-            );
+            )
+                // Unexpected: a retry has no sequence ID, so the broker can't take it for a duplicate. Had it been
+                // discarded, the failed message, acknowledged after this send, would be lost: an error, not a warning.
+                ?? throw new RuntimeException('The broker discarded the retry as a duplicate.');
 
             $this->logger->info('Message sent to retry.', [
                 'retry_message_id' => $retryMessageId,

@@ -240,21 +240,27 @@ $bus->dispatch(new PlaceOrder($orderId), [
 
 - `MessageKeyStamp` sets the message key. Pulsar uses it to route messages with the same key to the same partition,
   to deliver them to the same consumer on a `Key_Shared` subscription, and for topic compaction.
-- `MessageSequenceIdStamp` sets the sequence ID, which the broker uses to discard duplicates when deduplication is
-  enabled on the namespace or topic. The broker doesn't look for a message with the same ID: it keeps the highest
-  sequence ID each producer name has sent to the topic, and drops any message whose ID isn't higher. This applies to
-  the whole topic, whatever its subscriptions, and even after the earlier messages were consumed. So deduplication
-  needs:
-  - a fixed `producer.name`: without one, the client generates a random name for each connection, so a message sent
-    again after a reconnect or a restart comes from a new name and isn't recognized;
-  - a single process sending with that name: while one producer is connected, the broker refuses another with the
-    same name, so concurrent PHP-FPM workers or several instances can't share it;
-  - sequence IDs that only increase, such as an auto-increment ID: a random value or a UUID makes the broker drop
-    real messages as duplicates.
+- `MessageSequenceIdStamp` sets the sequence ID, which the broker uses to drop duplicates when deduplication is
+  enabled on the namespace or topic. The broker keeps the highest ID each producer name has sent to the topic, and
+  drops any message whose ID isn't higher, whatever the subscriptions and even after the earlier messages were
+  consumed. So deduplication needs:
+  - a fixed `producer.name`: otherwise each connection gets a random name, and a message sent again after a
+    reconnect or a restart isn't recognized;
+  - a single process sending with that name: the broker refuses a second producer with a name already connected;
+  - IDs that only increase, such as an auto-increment ID: with random IDs, the broker drops real messages;
+  - the stamp on every message sent with that name: without it, the client uses the current time in milliseconds
+    as the ID, and the broker then drops every stamped message with a lower ID;
+  - on a partitioned topic, a `MessageKeyStamp` that stays the same when the message is sent again: the broker
+    checks the IDs per partition, and the client picks a random partition for a message without a key.
 
-  This fits a single publisher, such as a process that publishes the messages of an outbox table. It only removes
-  the duplicates the producer creates: the consumer side is still at-least-once, so handlers should be idempotent
-  in any case.
+  When the broker drops a stamped message, the send succeeds: the transport logs a warning
+  (`Message discarded by the broker as a duplicate.`) and returns the envelope without a `TransportMessageIdStamp`.
+  So a publisher can send the same messages again, for example after a crash. But the broker answers the same way to
+  an ID that is only too low, so if the requirements above aren't met, this warning means a message was lost. When
+  it drops a message without the stamp, the send fails with a `TransportException`.
+
+  This fits a single publisher, such as a process that publishes an outbox table. The consumer side is still
+  at-least-once, so handlers should be idempotent in any case.
 - `DelayStamp` uses Pulsar's delayed delivery. The delay is rounded up to whole seconds, and Pulsar applies it only
   to `Shared` and `Key_Shared` subscriptions: other subscription types receive the message immediately.
 

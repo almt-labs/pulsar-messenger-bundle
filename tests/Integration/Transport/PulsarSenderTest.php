@@ -98,29 +98,52 @@ final class PulsarSenderTest extends PulsarIntegrationTestCase
 
     public function testMessageSequenceIdStampDeduplicatesTheMessage(): void
     {
-        $sender = $this->createSender();
+        // only the second send, a duplicate, logs a warning
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())
+            ->method('warning')
+            ->with('Message discarded by the broker as a duplicate.', $this->callback(
+                static fn (array $context): bool => 42 === ($context['sequence_id'] ?? null),
+            ));
+
+        $sender = $this->createSender(logger: $logger);
 
         $message = new TestMessage('user');
         $envelope = new Envelope($message, [new MessageSequenceIdStamp(42)]);
 
         $sentEnvelope = $sender->send($envelope);
 
-        try {
-            // the namespace has deduplication enabled, so the broker discards a second message with the same
-            // sequence ID from the same producer and returns an invalid message ID
-            $sender->send($envelope);
-            self::fail('A TransportException was expected for the duplicated sequence ID.');
-        } catch (TransportException) {
-        }
+        // the namespace has deduplication enabled, so the broker discards a second message with the same sequence ID
+        // from the same producer: the message is there once, so the send succeeds, without an ID
+        $duplicateEnvelope = $sender->send($envelope);
 
         $pulsarMessage = $this->pulsarClient->receive($this->pulsarConsumer);
 
         $sentMessageId = $sentEnvelope->last(TransportMessageIdStamp::class)?->getId();
 
         self::assertNotNull($sentMessageId);
+        self::assertNull($duplicateEnvelope->last(TransportMessageIdStamp::class));
 
         self::assertSame($sentMessageId, $pulsarMessage->getMessageId());
         self::assertSame([], $this->pulsarClient->receiveAll($this->pulsarConsumer));
+    }
+
+    public function testAMessageWithoutSequenceIdThatTheBrokerDiscardsIsAnError(): void
+    {
+        $sender = $this->createSender();
+
+        // higher than the IDs the client generates from the current time in milliseconds, for messages without one
+        $sender->send(new Envelope(new TestMessage('first'), [new MessageSequenceIdStamp(PHP_INT_MAX >> 1)]));
+
+        try {
+            // the client's ID is lower, so the broker discards the message, which was never stored
+            $sender->send(new Envelope(new TestMessage('lost')));
+            self::fail('A TransportException was expected for the discarded message.');
+        } catch (TransportException $exception) {
+            self::assertSame('The broker discarded the message as a duplicate.', $exception->getMessage());
+        }
+
+        self::assertCount(1, $this->pulsarClient->receiveAll($this->pulsarConsumer));
     }
 
     public function testAReceivedMessageIsSentWithoutItsSequenceId(): void

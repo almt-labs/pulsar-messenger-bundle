@@ -58,7 +58,7 @@ final class PulsarSender implements SenderInterface
 
         try {
             $messageId = $this->producerReconnector->send(
-                fn (): string => $this->getProducerConnection()->send($outgoingMessage),
+                fn (): ?string => $this->getProducerConnection()->send($outgoingMessage),
                 fn () => $this->close(),
                 [
                     ...$logContext,
@@ -66,6 +66,25 @@ final class PulsarSender implements SenderInterface
                 ],
                 $this->producerFactory->getSendReconnect(),
             );
+
+            // The broker stored nothing: the message's sequence ID isn't higher than the last one of the producer name.
+            if (null === $messageId) {
+                // Without a MessageSequenceIdStamp, the client generated the ID from the current time, so it can't be
+                // a message sent again: the message is lost, for example after the clock went back.
+                if (null === $outgoingMessage->getSequenceId()) {
+                    throw new RuntimeException('The broker discarded the message as a duplicate.');
+                }
+
+                // With one, the application already sent this ID: the message is there once, as deduplication
+                // intends, for example a send that reached the broker before the connection was lost, sent again.
+                // No new message was stored, so there is no ID to return.
+                $this->logger->warning('Message discarded by the broker as a duplicate.', [
+                    'sequence_id' => $outgoingMessage->getSequenceId(),
+                    ...$logContext,
+                ]);
+
+                return $envelope;
+            }
 
             $this->logger->info('Message published.', [
                 'id' => $messageId,
