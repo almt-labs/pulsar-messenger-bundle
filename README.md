@@ -241,8 +241,10 @@ $bus->dispatch(new PlaceOrder($orderId), [
 - `MessageKeyStamp` sets the message key. Pulsar uses it to route messages with the same key to the same partition,
   to deliver them to the same consumer on a `Key_Shared` subscription, and for topic compaction.
 - `MessageSequenceIdStamp` sets the sequence ID, which the broker uses to discard duplicates when deduplication is
-  enabled on the namespace or topic. The broker keeps the last sequence ID of each producer name and drops any
-  message whose ID isn't higher, so deduplication needs:
+  enabled on the namespace or topic. The broker doesn't look for a message with the same ID: it keeps the highest
+  sequence ID each producer name has sent to the topic, and drops any message whose ID isn't higher. This applies to
+  the whole topic, whatever its subscriptions, and even after the earlier messages were consumed. So deduplication
+  needs:
   - a fixed `producer.name`: without one, the client generates a random name for each connection, so a message sent
     again after a reconnect or a restart comes from a new name and isn't recognized;
   - a single process sending with that name: while one producer is connected, the broker refuses another with the
