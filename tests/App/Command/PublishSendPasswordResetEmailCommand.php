@@ -144,9 +144,9 @@ class PublishSendPasswordResetEmailCommand extends Command
             $this->bus->dispatch(
                 new SendPasswordResetEmail(
                     $recipient,
-                    $handlerFailurePercentage,
                     $handlerSleep,
                     $handlerFailures,
+                    $handlerFailurePercentage,
                 ),
                 // Key by email so every reset request of the same user goes to the same partition, in order.
                 [new MessageKeyStamp($recipient)],
