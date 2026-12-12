@@ -13,7 +13,7 @@ return static function (ContainerConfigurator $container): void {
         ->set('almt_labs.messenger_pulsar.transport_factory', PulsarTransportFactory::class)
             ->call('setLogger', [service('logger')->ignoreOnInvalid()])
             ->tag('messenger.transport_factory')
-            // Logs on Messenger's own channel, next to the worker's logs.
+            // Logs on its own channel, so an app can route or filter the transport's logs.
             ->tag('monolog.logger', ['channel' => 'pulsar'])
 
         // Waits for the last acknowledgements of a worker that stops, then closes its Pulsar transports.

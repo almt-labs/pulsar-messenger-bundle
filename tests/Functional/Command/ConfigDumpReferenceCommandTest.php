@@ -10,7 +10,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 
 /**
- * Proves that the bundle registers the command by itself. The output is tested in the unit test. Needs no broker.
+ * Proves that the bundle registers the command by itself and that it prints the options reference. Needs no broker.
  */
 #[CoversClass(ConfigDumpReferenceCommand::class)]
 final class ConfigDumpReferenceCommandTest extends KernelTestCase
