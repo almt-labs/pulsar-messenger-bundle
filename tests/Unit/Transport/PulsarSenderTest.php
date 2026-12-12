@@ -52,7 +52,7 @@ final class PulsarSenderTest extends TestCase
         }
     }
 
-    public function testSendTurnsAMissingProducerConfigIntoATransportException(): void
+    public function testSendTurnsAMissingProducerConfigIntoATransportExceptionAndLogsIt(): void
     {
         $this->expectException(TransportException::class);
         $this->expectExceptionMessage('No producer configured for Pulsar transport.');
@@ -60,7 +60,10 @@ final class PulsarSenderTest extends TestCase
         $this->producerFactory = $this->createProducerFactory([]);
         $this->producerFactory->expects($this->never())->method('create');
 
-        $this->createSender()->send(new Envelope(new \stdClass()));
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())->method('alert')->with('Failed to publish message.');
+
+        $this->createSender(logger: $logger)->send(new Envelope(new \stdClass()));
     }
 
     public function testSendReconnectsAfterAConnectionErrorAndLogsAWarning(): void

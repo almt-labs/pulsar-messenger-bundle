@@ -26,6 +26,8 @@ use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
  */
 final class PulsarRetrySender implements SenderInterface
 {
+    private const SEND_FAILED_LOG = 'Failed to send message to retry.';
+
     /**
      * One per retry topic: a producer is bound to one topic, and the retry topic depends on the failed message's topic.
      *
@@ -53,17 +55,18 @@ final class PulsarRetrySender implements SenderInterface
         $outgoingMessage = $this->createOutgoingMessage($envelope, $receivedStamp);
 
         $topic = $receivedMessage->getTopic();
-        $retryTopic = $this->getRetryTopic($topic);
 
         $logContext = [
             'failed_message_id' => $receivedMessage->getMessageId(),
             'original_message_id' => $outgoingMessage->getOriginalMessageId(),
             'retry_count' => $envelope->last(RedeliveryStamp::class)?->getRetryCount() ?? 0,
-            'retry_topic' => $retryTopic,
             'topic' => $topic,
             'class' => $outgoingMessage->getMessageClass(),
             'payload' => $receivedMessage->getPayload(),
         ];
+
+        $retryTopic = $this->getRetryTopic($topic, $logContext);
+        $logContext['retry_topic'] = $retryTopic;
 
         try {
             $retryMessageId = $this->producerReconnector->send(
@@ -87,7 +90,7 @@ final class PulsarRetrySender implements SenderInterface
             $this->closeRetryProducerConnection($retryTopic);
 
             $this->logger->error(
-                'Failed to send message to retry.',
+                self::SEND_FAILED_LOG,
                 [
                     ...$logContext,
                     'exception' => $exception,
@@ -122,15 +125,22 @@ final class PulsarRetrySender implements SenderInterface
 
     /**
      * The retry topic of a failed message from the given topic, resolved before the send's try/catch, whose log context
-     * needs it.
+     * needs it. A config error is logged like a send failure.
+     *
+     * @param array<string, mixed> $logContext
      *
      * @throws TransportException if the transport has no consumer config
      */
-    private function getRetryTopic(string $topic): string
+    private function getRetryTopic(string $topic, array $logContext): string
     {
         try {
             return $this->retryProducerFactory->getRetryTopic($topic);
         } catch (OptionsException $exception) {
+            $this->logger->error(self::SEND_FAILED_LOG, [
+                ...$logContext,
+                'exception' => $exception,
+            ]);
+
             throw new TransportException($exception->getMessage(), 0, $exception);
         }
     }

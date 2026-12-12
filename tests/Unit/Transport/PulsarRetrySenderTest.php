@@ -45,6 +45,20 @@ final class PulsarRetrySenderTest extends TestCase
         $this->createRetrySender()->send(new Envelope(new \stdClass()));
     }
 
+    public function testSendTurnsAMissingConsumerConfigIntoATransportExceptionAndLogsIt(): void
+    {
+        $this->createFactories([]);
+        $this->retryProducerFactory->expects($this->never())->method('createForTopic');
+
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())->method('error')->with('Failed to send message to retry.');
+
+        $this->expectException(TransportException::class);
+        $this->expectExceptionMessage('No consumer configured for Pulsar transport.');
+
+        $this->createRetrySender(logger: $logger)->send($this->createReceivedEnvelope($this->createMessage()));
+    }
+
     public function testSendCreatesOneRetryProducerPerRetryTopic(): void
     {
         $retryProducer = $this->createMock(Producer::class);

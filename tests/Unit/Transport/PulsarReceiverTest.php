@@ -205,26 +205,32 @@ final class PulsarReceiverTest extends TestCase
         }
     }
 
-    public function testAllTurnsAConnectionErrorIntoATransportException(): void
+    public function testAllTurnsAConnectionErrorIntoATransportExceptionAndLogsIt(): void
     {
         $previous = new ConnectException('Connection refused');
         $this->consumerFactory->method('create')->willThrowException($previous);
 
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())->method('error')->with('Failed to list messages.');
+
         try {
-            [...$this->createReceiver()->all()];
+            [...$this->createReceiver(logger: $logger)->all()];
             self::fail('A TransportException was expected.');
         } catch (TransportException $ex) {
             self::assertSame($previous, $ex->getPrevious());
         }
     }
 
-    public function testFindTurnsAConnectionErrorIntoATransportException(): void
+    public function testFindTurnsAConnectionErrorIntoATransportExceptionAndLogsIt(): void
     {
         $previous = new ConnectException('Connection refused');
         $this->consumerFactory->method('create')->willThrowException($previous);
 
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())->method('error')->with('Failed to find message.');
+
         try {
-            $this->createReceiver()->find('1:2:0');
+            $this->createReceiver(logger: $logger)->find('1:2:0');
             self::fail('A TransportException was expected.');
         } catch (TransportException $ex) {
             self::assertSame($previous, $ex->getPrevious());

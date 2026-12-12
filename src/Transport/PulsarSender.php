@@ -22,6 +22,8 @@ use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 
 final class PulsarSender implements SenderInterface
 {
+    private const SEND_FAILED_LOG = 'Failed to publish message.';
+
     private ?ProducerConnection $producerConnection = null;
 
     private readonly ProducerReconnector $producerReconnector;
@@ -50,11 +52,11 @@ final class PulsarSender implements SenderInterface
         $originalMessageId = $outgoingMessage->getOriginalMessageId();
 
         $logContext = [
-            'topic' => $this->getTopic(),
             'class' => $outgoingMessage->getMessageClass(),
             ...(null === $originalMessageId ? [] : ['original_message_id' => $originalMessageId]),
             'payload' => $outgoingMessage->getPayload(),
         ];
+        $logContext = ['topic' => $this->getTopic($logContext), ...$logContext];
 
         try {
             $messageId = $this->producerReconnector->send(
@@ -100,7 +102,7 @@ final class PulsarSender implements SenderInterface
             // Use ALERT because a publish failure prevents the application from delivering
             // the message and requires immediate operational attention.
             $this->logger->alert(
-                'Failed to publish message.',
+                self::SEND_FAILED_LOG,
                 [
                     ...$logContext,
                     'exception' => $exception,
@@ -147,15 +149,23 @@ final class PulsarSender implements SenderInterface
     }
 
     /**
-     * The configured topic, resolved before the send's try/catch, whose log context needs it.
+     * The configured topic, resolved before the send's try/catch, whose log context needs it. A config error is
+     * logged like a send failure.
+     *
+     * @param array<string, mixed> $logContext
      *
      * @throws TransportException if the transport has no producer config
      */
-    private function getTopic(): string
+    private function getTopic(array $logContext): string
     {
         try {
             return $this->producerFactory->getTopic();
         } catch (OptionsException $exception) {
+            $this->logger->alert(self::SEND_FAILED_LOG, [
+                ...$logContext,
+                'exception' => $exception,
+            ]);
+
             throw new TransportException($exception->getMessage(), 0, $exception);
         }
     }

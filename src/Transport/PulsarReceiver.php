@@ -172,6 +172,11 @@ final class PulsarReceiver implements ListableReceiverInterface, QueueReceiverIn
         } catch (ConnectException|IOException|MessageNotFound|OptionsException|RuntimeException  $exception) {
             $this->close();
 
+            $this->logger->error('Failed to list messages.', [
+                'limit' => $limit,
+                'exception' => $exception,
+            ]);
+
             throw new TransportException($exception->getMessage(), 0, $exception);
         }
     }
@@ -196,6 +201,11 @@ final class PulsarReceiver implements ListableReceiverInterface, QueueReceiverIn
             return $this->createEnvelope($message);
         } catch (ConnectException|IOException|MessageNotFound|OptionsException|RuntimeException  $exception) {
             $this->close();
+
+            $this->logger->error('Failed to find message.', [
+                'id' => $id,
+                'exception' => $exception,
+            ]);
 
             throw new TransportException($exception->getMessage(), 0, $exception);
         }
