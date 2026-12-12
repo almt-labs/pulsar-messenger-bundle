@@ -21,6 +21,9 @@ use Symfony\Component\Console\Output\OutputInterface;
 )]
 final class ConfigDumpReferenceCommand extends Command
 {
+    // the longest line of the reference, as in the code (`.editorconfig`)
+    private const MAX_LINE_LENGTH = 120;
+
     protected function configure(): void
     {
         $this->setHelp(<<<'HELP'
@@ -40,11 +43,34 @@ final class ConfigDumpReferenceCommand extends Command
         $output->writeln(
             [
                 '# framework.messenger.transports.<name>.options of a Pulsar transport',
-                (new YamlReferenceDumper())->dump(new PulsarTransportConfiguration()),
+                self::wrapComments((new YamlReferenceDumper())->dump(new PulsarTransportConfiguration())),
             ],
             OutputInterface::OUTPUT_RAW,
         );
 
         return Command::SUCCESS;
+    }
+
+    /**
+     * Wraps the comments longer than `MAX_LINE_LENGTH`: the dumper writes each option's info on one line, however long.
+     * The continuation lines keep the comment's indentation. Other lines are left as they are.
+     */
+    private static function wrapComments(string $reference): string
+    {
+        return (string) preg_replace_callback(
+            '/^( *# )(.+)$/m',
+            static function (array $matches): string {
+                [$line, $prefix, $text] = $matches;
+
+                if (strlen($line) <= self::MAX_LINE_LENGTH) {
+                    return $line;
+                }
+
+                $lines = explode("\n", wordwrap($text, self::MAX_LINE_LENGTH - strlen($prefix)));
+
+                return $prefix.implode("\n".$prefix, $lines);
+            },
+            $reference,
+        );
     }
 }
