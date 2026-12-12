@@ -14,6 +14,7 @@ use Psr\Log\NullLogger;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\TransportException;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
+use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
 use Symfony\Component\Messenger\Transport\Serialization\Serializer;
 
@@ -102,6 +103,24 @@ final class PulsarSenderTest extends PulsarIntegrationTestCase
 
         self::assertSame($sentMessageId, $pulsarMessage->getMessageId());
         self::assertSame([], $this->pulsarClient->receiveAll($this->pulsarConsumer));
+    }
+
+    public function testAReceivedMessageIsSentWithoutItsSequenceId(): void
+    {
+        $sender = $this->createSender();
+
+        $sender->send(new Envelope(new TestMessage('first'), [new MessageSequenceIdStamp(42)]));
+
+        // a failed message sent to the failure transport, received with the sequence id of its first send: with it,
+        // the namespace's deduplication would drop it, since this producer already sent a higher id
+        $sender->send(new Envelope(
+            new TestMessage('failed'),
+            [new MessageSequenceIdStamp(10), new ReceivedStamp('consumer')],
+        ));
+
+        $pulsarMessages = $this->pulsarClient->receiveAll($this->pulsarConsumer);
+
+        self::assertCount(2, $pulsarMessages);
     }
 
     public function testDelayStampDelaysTheDelivery(): void

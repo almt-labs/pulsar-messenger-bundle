@@ -6,6 +6,7 @@ use AlmtLabs\MessengerPulsarBundle\Transport\Connection\OutgoingMessage;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\ProducerConnection;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\ProducerFactory;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\ProducerReconnector;
+use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\MessageSequenceIdStamp;
 use Psr\Log\LoggerInterface;
 use Pulsar\Exception\ConnectException;
 use Pulsar\Exception\IOException;
@@ -13,6 +14,7 @@ use Pulsar\Exception\OptionsException;
 use Pulsar\Exception\RuntimeException;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\TransportException;
+use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
 use Symfony\Component\Messenger\Transport\Sender\SenderInterface;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
@@ -52,6 +54,13 @@ final class PulsarSender implements SenderInterface
      */
     public function send(Envelope $envelope): Envelope
     {
+        // A received message sent again, such as a failed message sent to the failure transport, keeps the sequence
+        // id of its first send. With deduplication, the broker would drop it whenever an earlier message of this
+        // producer had a higher id, so it is sent without one.
+        if (null !== $envelope->last(ReceivedStamp::class)) {
+            $envelope = $envelope->withoutAll(MessageSequenceIdStamp::class);
+        }
+
         $outgoingMessage = OutgoingMessage::fromEnvelope($envelope, $this->serializer);
 
         // resolved first, with its own exception handling, because the try/catch below uses it in both blocks
