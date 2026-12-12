@@ -15,27 +15,29 @@ use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 final readonly class OutgoingMessage
 {
     /**
-     * The class of the message, from the `type` header the Symfony serializer sets; null when the serializer sets none.
+     * The property that a message sent again (to a retry topic or to the failure transport) carries: the ID of the
+     * message as it was first published.
      */
-    public ?string $messageClass;
+    public const ORIGINAL_MESSAGE_ID_PROPERTY = 'original-message-id';
 
     /**
      * @param array<string, string> $properties
+     * @param ?string               $messageClass the class of the message, for the logs
      */
     public function __construct(
-        public string $payload,
-        public array $properties = [],
-        public ?int $delaySeconds = null,
-        public ?int $sequenceId = null,
-        public ?string $key = null,
+        private string $payload,
+        private array $properties = [],
+        private ?int $delaySeconds = null,
+        private ?int $sequenceId = null,
+        private ?string $key = null,
+        private ?string $messageClass = null,
     ) {
-        $this->messageClass = $properties['type'] ?? null;
     }
 
     public static function fromEnvelope(Envelope $envelope, SerializerInterface $serializer): self
     {
         /**
-         * @var array{body: string, headers: array<string, string>} $encoded
+         * @var array{body: string, headers?: array<string, string>} $encoded
          */
         $encoded = $serializer->encode($envelope);
 
@@ -44,10 +46,12 @@ final readonly class OutgoingMessage
 
         return new self(
             payload: $encoded['body'],
-            properties: $encoded['headers'],
+            // Messenger's default serializer, PhpSerializer, puts the whole envelope in the body and sets no headers
+            properties: $encoded['headers'] ?? [],
             delaySeconds: $delay ? (int) ceil($delay / 1000) : null,
             sequenceId: $envelope->last(MessageSequenceIdStamp::class)?->getId(),
             key: $envelope->last(MessageKeyStamp::class)?->getKey(),
+            messageClass: $envelope->getMessage()::class,
         );
     }
 
@@ -77,7 +81,57 @@ final readonly class OutgoingMessage
         return $options;
     }
 
-    public function withProperty(string $name, string $value): self
+    public function getPayload(): string
+    {
+        return $this->payload;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function getProperties(): array
+    {
+        return $this->properties;
+    }
+
+    public function getDelaySeconds(): ?int
+    {
+        return $this->delaySeconds;
+    }
+
+    public function getSequenceId(): ?int
+    {
+        return $this->sequenceId;
+    }
+
+    public function getKey(): ?string
+    {
+        return $this->key;
+    }
+
+    public function getMessageClass(): ?string
+    {
+        return $this->messageClass;
+    }
+
+    /**
+     * The ID the message was first published with, from its `original-message-id` property, for a message sent
+     * again; null for a message sent for the first time.
+     */
+    public function getOriginalMessageId(): ?string
+    {
+        return $this->properties[self::ORIGINAL_MESSAGE_ID_PROPERTY] ?? null;
+    }
+
+    /**
+     * A copy of the message, as sent again, with the ID it was first published with.
+     */
+    public function withOriginalMessageId(string $originalMessageId): self
+    {
+        return $this->withProperty(self::ORIGINAL_MESSAGE_ID_PROPERTY, $originalMessageId);
+    }
+
+    private function withProperty(string $name, string $value): self
     {
         return new self(
             $this->payload,
@@ -85,6 +139,7 @@ final readonly class OutgoingMessage
             $this->delaySeconds,
             $this->sequenceId,
             $this->key,
+            $this->messageClass,
         );
     }
 }

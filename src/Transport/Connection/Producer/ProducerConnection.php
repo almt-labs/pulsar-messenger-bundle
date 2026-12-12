@@ -49,7 +49,7 @@ class ProducerConnection
      */
     public function send(OutgoingMessage $message): string
     {
-        $id = $this->producer->send($message->payload, $message->getOptions());
+        $id = $this->producer->send($message->getPayload(), $message->getOptions());
 
         $this->verifyId($id);
 

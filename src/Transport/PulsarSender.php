@@ -7,6 +7,7 @@ use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\ProducerConnect
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\ProducerFactory;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\ProducerReconnector;
 use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\MessageSequenceIdStamp;
+use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\PulsarReceivedStamp;
 use Psr\Log\LoggerInterface;
 use Pulsar\Exception\ConnectException;
 use Pulsar\Exception\IOException;
@@ -34,15 +35,6 @@ final class PulsarSender implements SenderInterface
     }
 
     /**
-     * Closes the current connection, if any, so the next method call creates a new one.
-     */
-    public function close(): void
-    {
-        $this->producerConnection?->close();
-        $this->producerConnection = null;
-    }
-
-    /**
      * Sends the given envelope.
      *
      * The sender can read different stamps for transport configuration,
@@ -54,26 +46,14 @@ final class PulsarSender implements SenderInterface
      */
     public function send(Envelope $envelope): Envelope
     {
-        // A received message sent again, such as a failed message sent to the failure transport, keeps the sequence
-        // id of its first send. With deduplication, the broker would drop it whenever an earlier message of this
-        // producer had a higher id, so it is sent without one.
-        if (null !== $envelope->last(ReceivedStamp::class)) {
-            $envelope = $envelope->withoutAll(MessageSequenceIdStamp::class);
-        }
-
-        $outgoingMessage = OutgoingMessage::fromEnvelope($envelope, $this->serializer);
-
-        // resolved first, with its own exception handling, because the try/catch below uses it in both blocks
-        try {
-            $topic = $this->producerFactory->getTopic();
-        } catch (OptionsException $exception) {
-            throw new TransportException($exception->getMessage(), 0, $exception);
-        }
+        $outgoingMessage = $this->createOutgoingMessage($envelope);
+        $originalMessageId = $outgoingMessage->getOriginalMessageId();
 
         $logContext = [
-            'topic' => $topic,
-            'class' => $outgoingMessage->messageClass,
-            'payload' => $outgoingMessage->payload,
+            'topic' => $this->getTopic(),
+            'class' => $outgoingMessage->getMessageClass(),
+            ...(null === $originalMessageId ? [] : ['original_message_id' => $originalMessageId]),
+            'payload' => $outgoingMessage->getPayload(),
         ];
 
         try {
@@ -116,6 +96,69 @@ final class PulsarSender implements SenderInterface
     }
 
     /**
+     * Closes the current connection, if any, so the next method call creates a new one.
+     */
+    public function close(): void
+    {
+        $this->producerConnection?->close();
+        $this->producerConnection = null;
+    }
+
+    /**
+     * Encodes the envelope. A received message sent again, such as a failed message sent to the failure transport,
+     * is sent without its sequence id and, when it was received from Pulsar, with the ID it was first published with.
+     */
+    private function createOutgoingMessage(Envelope $envelope): OutgoingMessage
+    {
+        if (null === $envelope->last(ReceivedStamp::class)) {
+            return OutgoingMessage::fromEnvelope($envelope, $this->serializer);
+        }
+
+        // With deduplication, the broker would drop it whenever an earlier message of
+        // this producer had a higher id, so it is sent without one.
+        $envelope = $envelope->withoutAll(MessageSequenceIdStamp::class);
+        $outgoingMessage = OutgoingMessage::fromEnvelope($envelope, $this->serializer);
+
+        // received from Pulsar, it keeps the ID it was first published with, as its retries do
+        $originalMessageId = $envelope->last(PulsarReceivedStamp::class)?->getOriginalMessageId();
+
+        return null === $originalMessageId
+            ? $outgoingMessage
+            : $outgoingMessage->withOriginalMessageId($originalMessageId);
+    }
+
+    /**
+     * The configured topic, resolved before the send's try/catch, whose log context needs it.
+     *
+     * @throws TransportException if the transport has no producer config
+     */
+    private function getTopic(): string
+    {
+        try {
+            return $this->producerFactory->getTopic();
+        } catch (OptionsException $exception) {
+            throw new TransportException($exception->getMessage(), 0, $exception);
+        }
+    }
+
+    /**
+     * @return array<string, string>
+     *
+     * @throws OptionsException
+     */
+    private function getConnectionLogContext(): array
+    {
+        $producerName = $this->producerFactory->getName();
+
+        return [
+            'dsn' => $this->producerFactory->getDsn(),
+            'topic' => $this->producerFactory->getTopic(),
+            // without a configured name, the client generates a random one
+            ...(null === $producerName ? [] : ['producer' => $producerName]),
+        ];
+    }
+
+    /**
      * Creates the connection on the first call, inside the try/catch of the calling method, so a connection or config
      * error is logged and turned into a TransportException like any other receive failure.
      *
@@ -136,22 +179,5 @@ final class PulsarSender implements SenderInterface
         }
 
         return $this->producerConnection;
-    }
-
-    /**
-     * @return array<string, string>
-     *
-     * @throws OptionsException
-     */
-    private function getConnectionLogContext(): array
-    {
-        $producerName = $this->producerFactory->getName();
-
-        return [
-            'dsn' => $this->producerFactory->getDsn(),
-            'topic' => $this->producerFactory->getTopic(),
-            // without a configured name, the client generates a random one
-            ...(null === $producerName ? [] : ['producer' => $producerName]),
-        ];
     }
 }

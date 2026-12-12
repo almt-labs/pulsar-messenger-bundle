@@ -14,7 +14,9 @@ use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
+use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 use Symfony\Component\Messenger\Transport\Serialization\Serializer;
+use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 
 /**
  * Publishes with the raw client (`PulsarTestClient`) and receives with `PulsarReceiver`.
@@ -50,6 +52,19 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
         self::assertSame($publishedMessageId, $receivedMessageId);
         self::assertSame($publishedMessageId, $pulsarMessage->getMessageId());
         self::assertSame($this->topic, $pulsarMessage->getTopic());
+        self::assertEquals($message, $receivedEnvelope->getMessage());
+    }
+
+    public function testGetDecodesAMessageOfMessengersDefaultSerializer(): void
+    {
+        $receiver = $this->createReceiver(serializer: new PhpSerializer());
+
+        $message = new TestMessage('user');
+
+        // PhpSerializer sets no headers, so the message has no properties
+        $this->pulsarClient->publish($this->pulsarProducer, new Envelope($message), new PhpSerializer());
+        $receivedEnvelope = $this->receive($receiver);
+
         self::assertEquals($message, $receivedEnvelope->getMessage());
     }
 
@@ -326,8 +341,10 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
      *
      * @param array<string, mixed> $consumerConfig merged into the consumer section
      */
-    private function createReceiver(array $consumerConfig = []): PulsarReceiver
-    {
+    private function createReceiver(
+        array $consumerConfig = [],
+        ?SerializerInterface $serializer = null,
+    ): PulsarReceiver {
         $options = [
             ...(isset($consumerConfig['topics']) ? [] : ['topic' => $this->topic]),
             'connection' => $this->getConnectionConfig(),
@@ -344,7 +361,7 @@ final class PulsarReceiverTest extends PulsarIntegrationTestCase
         return new PulsarReceiver(
             new ConsumerFactory($this->getDsn(), $options, new RetryProducerFactory($this->getDsn(), $options)),
             new NullLogger(),
-            Serializer::create(),
+            $serializer ?? Serializer::create(),
         );
     }
 

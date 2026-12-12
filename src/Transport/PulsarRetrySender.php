@@ -44,56 +44,24 @@ final class PulsarRetrySender implements SenderInterface
     }
 
     /**
-     * Closes the current connections, if any, so the next retry creates new ones.
-     */
-    public function close(): void
-    {
-        foreach (array_keys($this->retryProducerConnections) as $retryTopic) {
-            $this->closeRetryProducerConnection($retryTopic);
-        }
-    }
-
-    /**
      * @throws TransportException If there is an issue communicating with the transport
      */
     public function send(Envelope $envelope): Envelope
     {
-        $envelope = $envelope
-            ->withoutAll(TransportMessageIdStamp::class)
-            ->withoutAll(MessageSequenceIdStamp::class) // remove the sequence id to avoid duplicate message error
-        ;
-
-        $redeliveryStamp = $envelope->last(RedeliveryStamp::class);
-        $retryCount = $redeliveryStamp?->getRetryCount() ?? 0;
-
-        $receivedMessage = PulsarReceivedStamp::getReceivedMessage($envelope);
-
-        /**
-         * @var array<string, string> $messageProperties
-         */
-        $messageProperties = $receivedMessage->getProperties();
-
-        $originalMessageId = $messageProperties['original-message-id'] ?? $receivedMessage->getMessageId();
-
-        $outgoingMessage = OutgoingMessage::fromEnvelope($envelope, $this->serializer)
-            ->withProperty('original-message-id', $originalMessageId);
+        $receivedStamp = PulsarReceivedStamp::fromEnvelope($envelope);
+        $receivedMessage = $receivedStamp->getMessage();
+        $outgoingMessage = $this->createOutgoingMessage($envelope, $receivedStamp);
 
         $topic = $receivedMessage->getTopic();
-
-        // resolved first, with its own exception handling, because the try/catch below uses it in both blocks
-        try {
-            $retryTopic = $this->retryProducerFactory->getRetryTopic($topic);
-        } catch (OptionsException $exception) {
-            throw new TransportException($exception->getMessage(), 0, $exception);
-        }
+        $retryTopic = $this->getRetryTopic($topic);
 
         $logContext = [
             'failed_message_id' => $receivedMessage->getMessageId(),
-            'original_message_id' => $originalMessageId,
-            'class' => get_class($envelope->getMessage()),
-            'retry_count' => $retryCount,
-            'topic' => $topic,
+            'original_message_id' => $outgoingMessage->getOriginalMessageId(),
+            'retry_count' => $envelope->last(RedeliveryStamp::class)?->getRetryCount() ?? 0,
             'retry_topic' => $retryTopic,
+            'topic' => $topic,
+            'class' => $outgoingMessage->getMessageClass(),
             'payload' => $receivedMessage->getPayload(),
         ];
 
@@ -128,6 +96,53 @@ final class PulsarRetrySender implements SenderInterface
     }
 
     /**
+     * Closes the current connections, if any, so the next retry creates new ones.
+     */
+    public function close(): void
+    {
+        foreach (array_keys($this->retryProducerConnections) as $retryTopic) {
+            $this->closeRetryProducerConnection($retryTopic);
+        }
+    }
+
+    /**
+     * Encodes the failed message for its retry topic: without the sequence id, which the broker would take for a
+     * duplicate, and with the ID it was first published with.
+     */
+    private function createOutgoingMessage(Envelope $envelope, PulsarReceivedStamp $receivedStamp): OutgoingMessage
+    {
+        $envelope = $envelope->withoutAll(MessageSequenceIdStamp::class);
+
+        return OutgoingMessage::fromEnvelope($envelope, $this->serializer)
+            ->withOriginalMessageId($receivedStamp->getOriginalMessageId());
+    }
+
+    /**
+     * The retry topic of a failed message from the given topic, resolved before the send's try/catch, whose log context
+     * needs it.
+     *
+     * @throws TransportException if the transport has no consumer config
+     */
+    private function getRetryTopic(string $topic): string
+    {
+        try {
+            return $this->retryProducerFactory->getRetryTopic($topic);
+        } catch (OptionsException $exception) {
+            throw new TransportException($exception->getMessage(), 0, $exception);
+        }
+    }
+
+    /**
+     * Closes the retry producer connection of the given retry topic, if any, so the next retry to it creates a new one.
+     */
+    private function closeRetryProducerConnection(string $retryTopic): void
+    {
+        ($this->retryProducerConnections[$retryTopic] ?? null)?->close();
+
+        unset($this->retryProducerConnections[$retryTopic]);
+    }
+
+    /**
      * Creates the retry topic's connection on its first retry, inside the try/catch of `send()`, so a connection or
      * config error is logged and turned into a TransportException like any other send failure.
      *
@@ -156,15 +171,5 @@ final class PulsarRetrySender implements SenderInterface
         }
 
         return $this->retryProducerConnections[$retryTopic];
-    }
-
-    /**
-     * Closes the retry producer connection of the given retry topic, if any, so the next retry to it creates a new one.
-     */
-    private function closeRetryProducerConnection(string $retryTopic): void
-    {
-        ($this->retryProducerConnections[$retryTopic] ?? null)?->close();
-
-        unset($this->retryProducerConnections[$retryTopic]);
     }
 }

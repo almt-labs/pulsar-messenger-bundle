@@ -32,15 +32,6 @@ final class PulsarReceiver implements ListableReceiverInterface, QueueReceiverIn
     }
 
     /**
-     * Closes the current connections, if any, so the next method call creates new ones.
-     */
-    public function close(): void
-    {
-        $this->consumerConnection?->close();
-        $this->consumerConnection = null;
-    }
-
-    /**
      * Receives some messages.
      *
      * While this method could return an unlimited number of messages,
@@ -208,6 +199,15 @@ final class PulsarReceiver implements ListableReceiverInterface, QueueReceiverIn
 
             throw new TransportException($exception->getMessage(), 0, $exception);
         }
+    }
+
+    /**
+     * Closes the current connections, if any, so the next method call creates new ones.
+     */
+    public function close(): void
+    {
+        $this->consumerConnection?->close();
+        $this->consumerConnection = null;
     }
 
     /**

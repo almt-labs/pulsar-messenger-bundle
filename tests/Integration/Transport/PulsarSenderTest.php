@@ -8,15 +8,19 @@ use AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer\ProducerFactory
 use AlmtLabs\MessengerPulsarBundle\Transport\PulsarSender;
 use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\MessageKeyStamp;
 use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\MessageSequenceIdStamp;
+use AlmtLabs\MessengerPulsarBundle\Transport\Stamp\PulsarReceivedStamp;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use Pulsar\Message;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\TransportException;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
+use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 use Symfony\Component\Messenger\Transport\Serialization\Serializer;
+use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 
 /**
  * Sends with `PulsarSender` and checks what reached the broker with the raw client (`PulsarTestClient`), not through
@@ -57,6 +61,20 @@ final class PulsarSenderTest extends PulsarIntegrationTestCase
             $encodedEnvelope['headers'],
             array_intersect_key($pulsarMessage->getProperties(), $encodedEnvelope['headers']),
         );
+    }
+
+    public function testSendWorksWithMessengersDefaultSerializer(): void
+    {
+        $serializer = new PhpSerializer();
+        $message = new TestMessage('user');
+
+        $this->createSender(serializer: $serializer)->send(new Envelope($message));
+        $pulsarMessage = $this->pulsarClient->receive($this->pulsarConsumer);
+
+        // PhpSerializer sets no headers: the whole envelope is in the payload
+        $decodedEnvelope = $serializer->decode(['body' => $pulsarMessage->getPayload()]);
+
+        self::assertEquals($message, $decodedEnvelope->getMessage());
     }
 
     public function testMessageKeyStampSetsTheKeyOfTheMessage(): void
@@ -121,6 +139,39 @@ final class PulsarSenderTest extends PulsarIntegrationTestCase
         $pulsarMessages = $this->pulsarClient->receiveAll($this->pulsarConsumer);
 
         self::assertCount(2, $pulsarMessages);
+    }
+
+    public function testAMessageReceivedFromPulsarIsSentAgainWithItsOriginalMessageId(): void
+    {
+        $sender = $this->createSender();
+        $message = new TestMessage('failed');
+
+        $publishedMessageId = $this->pulsarClient->publish(
+            $this->pulsarClient->createProducer($this->topic),
+            new Envelope($message),
+            Serializer::create(),
+        );
+        $publishedMessage = $this->pulsarClient->receive($this->pulsarConsumer);
+
+        // a failed message sent to the failure transport
+        $sender->send($this->createReceivedEnvelope($message, $publishedMessage));
+        $sentMessage = $this->pulsarClient->receive($this->pulsarConsumer);
+
+        // and sent again after being received from there: it keeps the ID of its first publication
+        $sender->send($this->createReceivedEnvelope($message, $sentMessage));
+        $sentAgainMessage = $this->pulsarClient->receive($this->pulsarConsumer);
+
+        self::assertSame($publishedMessageId, $sentMessage->getProperties()['original-message-id'] ?? null);
+        self::assertSame($publishedMessageId, $sentAgainMessage->getProperties()['original-message-id'] ?? null);
+    }
+
+    public function testAMessageReceivedFromAnotherTransportIsSentWithoutAnOriginalMessageId(): void
+    {
+        $this->createSender()->send(new Envelope(new TestMessage('failed'), [new ReceivedStamp('doctrine')]));
+
+        $sentMessage = $this->pulsarClient->receive($this->pulsarConsumer);
+
+        self::assertArrayNotHasKey('original-message-id', $sentMessage->getProperties());
     }
 
     public function testDelayStampDelaysTheDelivery(): void
@@ -196,6 +247,7 @@ final class PulsarSenderTest extends PulsarIntegrationTestCase
         ?string $dsn = null,
         int $maxAttempts = 0,
         LoggerInterface $logger = new NullLogger(),
+        ?SerializerInterface $serializer = null,
     ): PulsarSender {
         $options = [
             'topic' => $this->topic,
@@ -210,7 +262,15 @@ final class PulsarSenderTest extends PulsarIntegrationTestCase
         return new PulsarSender(
             new ProducerFactory($dsn ?? $this->getDsn(), $options),
             $logger,
-            Serializer::create(),
+            $serializer ?? Serializer::create(),
         );
+    }
+
+    /**
+     * The envelope of a message received from Pulsar, with the stamps `PulsarReceiver` adds.
+     */
+    private function createReceivedEnvelope(TestMessage $message, Message $pulsarMessage): Envelope
+    {
+        return new Envelope($message, [new ReceivedStamp('consumer'), new PulsarReceivedStamp($pulsarMessage)]);
     }
 }
