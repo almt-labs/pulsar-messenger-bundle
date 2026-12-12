@@ -58,7 +58,6 @@ framework:
                     consumer:
                         subscription:
                             name: "my-app"
-                            type: "Shared"
 
         routing:
             'App\Message\PlaceOrder': orders
@@ -97,7 +96,8 @@ options:
     # Shared by the producer, the consumer and the retry producers.
     connection:
 
-        # How many seconds to wait for a connection to the broker to open, on each connect and reconnect. It doesn't limit how long a send or a receive takes.
+        # How many seconds to wait for a connection to the broker to open, on each connect and reconnect. It doesn't
+        # limit how long a send or a receive takes.
         connect_timeout:      10
 
         # JWT used to authenticate.
@@ -127,7 +127,8 @@ options:
     # Optional when the topic is set at the root: without it, messages are sent with the defaults.
     producer:
 
-        # Identifies the producer in the broker's stats. Only one connected producer per topic can use a name, so leave it unset (random) when several processes send. Required to deduplicate messages.
+        # Identifies the producer in the broker's stats. Only one connected producer per topic can use a name, so leave
+        # it unset (random) when several processes send. Required to deduplicate messages.
         name:                 ~
 
         # Set it here or at the root, not in both.
@@ -164,20 +165,29 @@ options:
             # - 'persistent://public/default/a'
             # - 'persistent://public/default/b'
 
-        # How many messages of each topic a worker receives ahead. Other workers can't handle them meanwhile, so lower it when the handlers are slow.
+        # How many messages of each topic a worker receives ahead. Other workers can't handle them meanwhile, so lower
+        # it when the handlers are slow.
         receive_queue_size:   50
         subscription:         # Required
 
-            # The name of the group of workers that reads the topic. Workers of the same group share the messages, and each group gets its own copy of every message.
+            # The name of the group of workers that reads the topic. Workers of the same group share the messages, and
+            # each group gets its own copy of every message.
             name:                 ~ # Required
 
-            # How the subscription's workers split the messages. "Shared": each message goes to any of them. "Key_Shared": messages with the same key go to the same worker. "Failover": one worker gets them all, and another takes over if it stops. "Exclusive": only one worker can connect. "Failover" and "Exclusive" ignore delays, retry delays included.
+            # How the subscription's workers split the messages. "Shared": each message goes to any of them.
+            # "Key_Shared": messages with the same key go to the same worker. "Failover": one worker gets them all, and
+            # another takes over if it stops. "Exclusive": only one worker can connect. "Failover" and "Exclusive"
+            # ignore delays, retry delays included.
             type:                 Shared # One of "Exclusive"; "Shared"; "Failover"; "Key_Shared"
 
-            # Where a new subscription starts: "Earliest" also reads the messages already in the topic, "Latest" only the ones sent from then on.
+            # Where a new subscription starts: "Earliest" also reads the messages already in the topic, "Latest" only
+            # the ones sent from then on.
             initial_position:     Earliest # One of "Earliest"; "Latest"
 
-        # Reconnects when the connection is lost while receiving, but not while acknowledging. Off by default until the client notices a connection lost while acknowledging (a pull request to the client will fix it). Until then, reconnecting would hide that a handler runs longer than the broker's keep-alive timeout, so its message is delivered again and again.
+        # Reconnects when the connection is lost while receiving, but not while acknowledging. Off by default until the
+        # client notices a connection lost while acknowledging (a pull request to the client will fix it). Until then,
+        # reconnecting would hide that a handler runs longer than the broker's keep-alive timeout, so its message is
+        # delivered again and again.
         receive_reconnect:
 
             # How many times to reconnect before failing. 0 never reconnects.
@@ -192,7 +202,8 @@ options:
             # "derived" retries on <topic>-<subscription>-retry, "same" on the original topic.
             topic_mode:           derived # One of "derived"; "same"
 
-            # The producers that send the retries. They have no topic option (see "topic_mode"), and no name option: the client names each one randomly, so several workers can send retries to the same topic.
+            # The producers that send the retries. They have no topic option (see "topic_mode"), and no name option: the
+            # client names each one randomly, so several workers can send retries to the same topic.
             producer:
 
                 # ZLIB and ZSTD need the zlib and zstd PHP extensions.
@@ -247,11 +258,12 @@ $bus->dispatch(new PlaceOrder($orderId), [
 
 If the send fails because the connection to the broker is lost (an idle connection closed by the broker, a broker
 restart, a network error), the transport reconnects and sends the message again, up to
-`producer.send_reconnect.max_attempts` times (3 by default): first at once, then every `producer.send_reconnect.interval`
-seconds (1 by default). If every attempt fails, or the send fails for another reason, the transport throws Messenger's `TransportException`. Each attempt can
-wait up to `connection.connect_timeout` when the broker can't be reached, so lower `max_attempts` (or set it to
-`0`) when a slow failure is worse than a failed send, as in a web request. A send that reached the broker before the
-connection was lost can be published twice: use `MessageSequenceIdStamp` with deduplication to discard the duplicate.
+`producer.send_reconnect.max_attempts` times (3 by default): first at once, then every
+`producer.send_reconnect.interval` seconds (1 by default). If every attempt fails, or the send fails for another reason,
+the transport throws Messenger's `TransportException`. Each attempt can wait up to `connection.connect_timeout` when the
+broker can't be reached, so lower `max_attempts` (or set it to `0`) when a slow failure is worse than a failed send, as
+in a web request. A send that reached the broker before the connection was lost can be published twice: use
+`MessageSequenceIdStamp` with deduplication to discard the duplicate.
 
 ## Consuming
 
@@ -271,7 +283,7 @@ acknowledgements. A worker that is killed (`SIGKILL`) can't wait, so its last me
 broker's pings. If it runs for too long, the broker closes the connection and makes the unacknowledged messages
 available for redelivery.
 
-The worker then loses the acknowledgement without noticing, because the Pulsar client sends it without waiting for the 
+The worker then loses the acknowledgement without noticing, because the Pulsar client sends it without waiting for the
 broker's answer, and PHP can still write to a connection that the broker has closed. The client takes the message as
 acknowledged, but the broker delivers it again, to this worker or to another one. If the handler is always that slow,
 this repeats forever.
@@ -280,15 +292,18 @@ To avoid it, raise `keepAliveIntervalSeconds` on the broker above the longest ti
 
 #### Why `receive_reconnect` is off by default
 
-Reconnecting wouldn't fix this problem, it would hide it:
+Reconnecting wouldn't fix this problem; it would hide it. `consumer.receive_reconnect` applies only when the worker
+reads messages, not when it acknowledges them. So the lost acknowledgement would stay silent (the Pulsar client doesn't
+wait for the broker to confirm it), the next read would reconnect, and the worker would carry on while the broker
+delivers the same message again and again.
 
-- `consumer.receive_reconnect` applies only when the worker reads messages, not when it acknowledges them.
-- Reconnecting to acknowledge wouldn't help either: once the connection is closed, the broker may already have delivered
-  the message to another worker, so it would be handled twice.
+Reconnecting to acknowledge wouldn't help either: once the connection is closed, the broker may already have delivered
+the message to another worker, so it would be handled twice.
 
-Without it, the next read after the lost connection throws a `TransportException` and the worker stops. The message is
-still delivered again, but the error shows that a handler is too slow, instead of the worker repeating it silently.
-Run the workers under a process manager that restarts them, such as Supervisor or systemd.
+With `receive_reconnect` off, the next read after the lost connection throws a `TransportException` and the worker
+stops. The message is still delivered again, but the error shows that a handler takes longer than the broker's
+keep-alive timeout. As long as you run the workers under a process manager that restarts them, such as Supervisor or
+systemd, the stopped worker starts again.
 
 #### What will change
 
@@ -330,11 +345,14 @@ Use a `Shared` or `Key_Shared` subscription for retries with a delay: with the o
 immediately.
 
 The retry producers use the `connection` section and the optional `consumer.retry.producer` section, not the root
-`producer`, so a transport that sends and consumes can configure each side separately. When the connection to the broker is lost,
-they reconnect and publish the retry again, the same way as [when sending](#sending), up to
-`consumer.retry.producer.send_reconnect.max_attempts` times (3 by default). They have no name option: the client gives each one
-a random name, so any number of workers can send retries to the same retry topic. Pulsar allows only one connected
-producer per name and topic, and a fixed name only helps deduplication, which doesn't apply to retries.
+`producer`, so a transport that sends and consumes can configure each side separately. When the connection to the broker
+is lost, they reconnect and publish the retry again, the same way as [when sending](#sending), up to
+`consumer.retry.producer.send_reconnect.max_attempts` times (3 by default).
+
+`consumer.retry.producer` has no `name` option, because every worker of a transport sends its retries to the same
+retry topic, and Pulsar allows only one connected producer per name and topic: with a fixed name, only one worker could
+send retries. A fixed name would only help deduplication, which doesn't apply to retries. The client gives each retry
+producer a random name instead.
 
 ### Failure transport
 
@@ -355,17 +373,14 @@ framework:
                     consumer:
                         subscription:
                             name: "my-app"
-                            type: "Exclusive"
-                            initial_position: "Earliest"
                         retry:
                             topic_mode: same
 ```
 
 Messenger sends a message that has no retries left to the failure transport, which publishes it to the failure topic
-with its producer. With the topic at the root, the transport needs no `producer` section, unless you want to change
-the producer's defaults. Don't set `producer.name`: every worker sends its failed 
-messages to the same failure topic, and the broker accepts only one connected producer per name, so the other workers 
-would fail to send theirs.
+with its producer. With the topic at the root, the transport needs no `producer` section, unless you want to change the
+producer's defaults. Don't set `producer.name`: every worker sends its failed messages to the same failure topic, and
+the broker accepts only one connected producer per name, so the other workers would fail to send theirs.
 
 The `consumer` section is for `messenger:failed:show`, `messenger:failed:retry` and `messenger:failed:remove`, which
 read the failure topic. To find the messages, the transport receives the waiting ones without acknowledging them, until
@@ -373,11 +388,16 @@ none has come for about 2 seconds, and keeps them in memory. It stops earlier wh
 by default) for `messenger:failed:show`, or the message with the ID you asked for. `--stats` without `--max` and
 `messenger:failed:remove --all` receive every message.
 
-It uses `consumer.retry.topic_mode: same` because the failure topic doesn't have the problem `derived` solves. `derived`
-is for topics that several subscriptions read, typically several applications: each subscription retries its own failed
-messages on its own retry topic, so a retry doesn't reach the other subscriptions, which already handled the message.
-The failure topic belongs to one application and has a single `Exclusive` subscription, so no other subscription can
+It should use `consumer.retry.topic_mode: same` because the failure topic doesn't have the problem `derived` solves.
+`derived` is for topics that several subscriptions read, typically several applications: each subscription retries its
+own failed messages on its own retry topic, so a retry doesn't reach the other subscriptions, which already handled the
+message. The failure topic belongs to one application and has a single subscription, so no other subscription can
 receive its retries.
+
+Use a `Shared` subscription (the default). When a message retried with `messenger:failed:retry` fails again, Messenger
+sends it back to the failure topic with the delay of the failure transport's `retry_strategy`, and Pulsar applies
+delays only to `Shared` and `Key_Shared` subscriptions: with `Exclusive` or `Failover`, the retry would come back at
+once.
 
 
 ### Message count

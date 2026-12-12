@@ -5,10 +5,10 @@ tests in `tests/`.
 
 `tests/App/` holds a small Symfony 6.4 application that registers the bundle. The functional tests boot it, and
 `bin/console` runs it, so you can try the transport by hand: it has a demo message (`SendPasswordResetEmail`), its
-handler, and the `app:publish-send-password-reset-email` command, which dispatches it. 
+handler, and the `app:publish-send-password-reset-email` command, which dispatches it.
 
-The tests don't use the demo (they use `tests/Support/Fixture/TestMessage`), so you can change its handler freely. 
-Its config is in `tests/App/config/`, with the transports in `tests/App/config/packages/messenger.yaml`. Its project 
+The tests don't use the demo (they use `tests/Support/Fixture/TestMessage`), so you can change its handler freely.
+Its config is in `tests/App/config/`, with the transports in `tests/App/config/packages/messenger.yaml`. Its project
 dir is the repository root, so the `.env` files and `var/` are there.
 
 Only `src/`, `config/`, `composer.json`, `README.md`, `LICENSE` and `THIRD_PARTY_NOTICES.md` reach the projects
@@ -29,7 +29,7 @@ make deploy
 This builds the PHP image, installs the Composer packages, clears the cache, starts the stack and creates the Pulsar
 tenants and namespaces. The stack in `docker/development/compose.yml` has five services:
 
-- `app`: PHP 8.2 CLI with the Symfony CLI, Composer, Xdebug and zstd. The container runs with your user and group IDs, 
+- `app`: PHP 8.2 CLI with the Symfony CLI, Composer, Xdebug and zstd. The container runs with your user and group IDs,
   so the files it writes belong to you.
 - `pulsar`: a standalone Pulsar with JWT authentication, on `127.0.0.1:6650`, and with TLS too on `127.0.0.1:6651`. The
   TLS port requires a client certificate. The demo uses it.
@@ -117,9 +117,9 @@ matching bug in the receiver could hide each other. `AGENTS.md` has the details.
 
 | Command | What it does |
 |---|---|
-| `make lint` | PHP-CS-Fixer (check only, with a diff) and PHPStan |
-| `make cs-fixer-fix` | Fix the code style |
-| `make stan` | PHPStan, level 10 |
+| `make lint` | `make cs-fixer` and `make stan` |
+| `make cs-fixer` / `make cs-fixer-fix` | PHP-CS-Fixer: check the code style (with a diff) / fix it |
+| `make stan` / `make stan-fix` | PHPStan, level 10: analyse / fix what it can (experimental) |
 | `make requirements` | Check the Composer platform and Symfony requirements |
 | `make security` | Composer audit, Symfony security check and a Trivy scan |
 | `make check` | All of the above, and the tests |
@@ -135,8 +135,10 @@ Code style:
 ## Debugging with Xdebug
 
 Xdebug is installed in the image. Every `make` target runs with `XDEBUG_MODE=debug` (from `.env.dev`), and
-`make test` uses `debug,coverage`. Every PHP process tries to connect to your IDE on port 9003. To step through the
-code, start listening in your IDE; when it isn't listening, the script runs normally.
+`make test` uses `debug,coverage`.
+
+Every PHP process tries to connect to your IDE on port 9003. To step through the code, start listening in your IDE;
+when it isn't listening, the script runs normally:
 
 - VS Code: use the "Listen for Xdebug (Docker)" configuration in `.vscode/launch.json` (requires the PHP Debug
   extension).
@@ -149,8 +151,8 @@ variable doesn't work, because the values from the env files win.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on pushes to `main`, on pull requests and twice a month. It uses the same Makefile
-targets as above, so a change that passes `make check` locally should pass in CI.
+`.github/workflows/ci.yml` runs on pushes to the version branches (`1.x`, `2.x`) and on pull requests. It uses the
+same Makefile targets as above, so a change that passes `make check` locally should pass in CI.
 
 - **Tests**: the three suites, on PHP 8.2 to 8.5 and Pulsar 4.0 and 3.3. Each job builds the app image with its PHP
   version.
