@@ -38,6 +38,7 @@ final class PulsarTransportConfigurationTest extends TestCase
                 'compression_type' => 'NONE',
                 'send_reconnect' => ['max_attempts' => 3, 'interval' => 1],
             ],
+            'log_payload' => 'never',
         ], $config);
     }
 
@@ -64,12 +65,13 @@ final class PulsarTransportConfigurationTest extends TestCase
                     ],
                 ],
             ],
+            'log_payload' => 'never',
         ], $config);
     }
 
     public function testProcessLeavesOutTheSectionsThatAreNotSet(): void
     {
-        self::assertSame([], PulsarTransportConfiguration::process(self::DSN, []));
+        self::assertSame(['log_payload' => 'never'], PulsarTransportConfiguration::process(self::DSN, []));
     }
 
     public function testProcessFillsInTheProducerWhenTheTopicIsAtTheRoot(): void
@@ -81,6 +83,7 @@ final class PulsarTransportConfigurationTest extends TestCase
                     'compression_type' => 'NONE',
                     'send_reconnect' => ['max_attempts' => 3, 'interval' => 1],
                 ],
+                'log_payload' => 'never',
             ],
             PulsarTransportConfiguration::process(self::DSN, ['topic' => self::TOPIC]),
         );
@@ -103,9 +106,12 @@ final class PulsarTransportConfigurationTest extends TestCase
             ],
         ];
 
-        $config = PulsarTransportConfiguration::process(self::DSN, ['consumer' => $consumer]);
+        $config = PulsarTransportConfiguration::process(
+            self::DSN,
+            ['consumer' => $consumer, 'log_payload' => 'on_error'],
+        );
 
-        self::assertEquals(['consumer' => $consumer], $config);
+        self::assertEquals(['consumer' => $consumer, 'log_payload' => 'on_error'], $config);
     }
 
     public function testProcessAcceptsNullForAnOptionalString(): void
@@ -354,6 +360,10 @@ final class PulsarTransportConfigurationTest extends TestCase
         yield 'invalid initial position' => [
             $consumer(['subscription' => ['name' => 'sub', 'initial_position' => 'Newest']]),
             'The value "Newest" is not allowed for path "options.consumer.subscription.initial_position"',
+        ];
+        yield 'invalid log_payload' => [
+            ['log_payload' => 'sometimes'],
+            'The value "sometimes" is not allowed for path "options.log_payload"',
         ];
         yield 'invalid retry topic mode' => [
             $retry(['topic_mode' => 'other']),

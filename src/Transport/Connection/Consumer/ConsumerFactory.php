@@ -5,6 +5,7 @@ namespace AlmtLabs\MessengerPulsarBundle\Transport\Connection\Consumer;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\ConnectionOptionsFactory;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\DsnSanitizer;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\RetryProducer\RetryProducerFactory;
+use AlmtLabs\MessengerPulsarBundle\Transport\LogPayload;
 use AlmtLabs\MessengerPulsarBundle\Transport\PulsarTransportConfiguration;
 use Pulsar\ConsumerOptions;
 use Pulsar\Exception\ConnectException;
@@ -92,6 +93,16 @@ class ConsumerFactory
         );
 
         return $consumerOptions;
+    }
+
+    /**
+     * When the logs include the message's payload.
+     *
+     * @throws OptionsException
+     */
+    public function getLogPayload(): LogPayload
+    {
+        return LogPayload::from($this->getConfig()['log_payload']);
     }
 
     /**

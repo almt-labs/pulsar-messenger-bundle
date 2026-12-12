@@ -90,13 +90,16 @@ final class PulsarReceiver implements ListableReceiverInterface, QueueReceiverIn
             'id' => $receivedMessage->getMessageId(),
             'topic' => $receivedMessage->getTopic(),
             'class' => get_class($envelope->getMessage()),
-            'payload' => $receivedMessage->getPayload(),
         ];
+        $logPayload = $this->getLogPayload();
 
         try {
             $this->getConsumerConnection()->ack($receivedMessage);
 
-            $this->logger->info('Message acknowledged.', $logContext);
+            $this->logger->info('Message acknowledged.', [
+                ...$logContext,
+                ...$logPayload->successContext($receivedMessage->getPayload()),
+            ]);
         } catch (ConnectException|IOException|OptionsException|RuntimeException  $exception) {
             $this->close();
 
@@ -104,6 +107,7 @@ final class PulsarReceiver implements ListableReceiverInterface, QueueReceiverIn
                 'Failed to acknowledge message.',
                 [
                     ...$logContext,
+                    ...$logPayload->errorContext($receivedMessage->getPayload()),
                     'exception' => $exception,
                 ]
             );
@@ -125,13 +129,16 @@ final class PulsarReceiver implements ListableReceiverInterface, QueueReceiverIn
             'id' => $receivedMessage->getMessageId(),
             'topic' => $receivedMessage->getTopic(),
             'class' => get_class($envelope->getMessage()),
-            'payload' => $receivedMessage->getPayload(),
         ];
+        $logPayload = $this->getLogPayload();
 
         try {
             $this->getConsumerConnection()->ack($receivedMessage);
 
-            $this->logger->info('Message rejected.', $logContext);
+            $this->logger->info('Message rejected.', [
+                ...$logContext,
+                ...$logPayload->successContext($receivedMessage->getPayload()),
+            ]);
         } catch (ConnectException|IOException|OptionsException|RuntimeException  $exception) {
             $this->close();
 
@@ -139,6 +146,7 @@ final class PulsarReceiver implements ListableReceiverInterface, QueueReceiverIn
                 'Failed to reject message.',
                 [
                     ...$logContext,
+                    ...$logPayload->errorContext($receivedMessage->getPayload()),
                     'exception' => $exception,
                 ]
             );
@@ -251,7 +259,7 @@ final class PulsarReceiver implements ListableReceiverInterface, QueueReceiverIn
                 'id' => $message->getMessageId(),
                 'topic' => $message->getTopic(),
                 'class' => get_class($envelope->getMessage()),
-                'payload' => $message->getPayload(),
+                ...$this->getLogPayload()->successContext($message->getPayload()),
                 ...$queuesContext,
             ]);
 
@@ -306,9 +314,11 @@ final class PulsarReceiver implements ListableReceiverInterface, QueueReceiverIn
                 'topic' => $message->getTopic(),
             ];
 
+            $logPayload = $this->getLogPayload();
+
             $this->logger->error('Failed to decode message.', [
                 ...$logContext,
-                'payload' => $message->getPayload(),
+                ...$logPayload->errorContext($message->getPayload()),
                 'properties' => $message->getProperties(),
                 'exception' => $exception,
             ]);
@@ -316,12 +326,16 @@ final class PulsarReceiver implements ListableReceiverInterface, QueueReceiverIn
             try {
                 $this->getConsumerConnection()->ack($message);
 
-                $this->logger->info('Undecodable message rejected.', $logContext);
+                $this->logger->info('Undecodable message rejected.', [
+                    ...$logContext,
+                    ...$logPayload->successContext($message->getPayload()),
+                ]);
             } catch (ConnectException|IOException|OptionsException|RuntimeException $ackException) {
                 $this->close();
 
                 $this->logger->error('Failed to reject undecodable message.', [
                     ...$logContext,
+                    ...$logPayload->errorContext($message->getPayload()),
                     'exception' => $ackException,
                 ]);
 
@@ -329,6 +343,18 @@ final class PulsarReceiver implements ListableReceiverInterface, QueueReceiverIn
             }
 
             throw $exception;
+        }
+    }
+
+    /**
+     * When the logs include the payload. Only read once a message was received, so with a valid config.
+     */
+    private function getLogPayload(): LogPayload
+    {
+        try {
+            return $this->consumerFactory->getLogPayload();
+        } catch (OptionsException) {
+            return LogPayload::Never;
         }
     }
 

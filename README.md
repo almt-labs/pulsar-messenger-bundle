@@ -93,6 +93,10 @@ options:
     # The topic of both sides. Set it here or in "producer"/"consumer", not in both.
     topic:                ~ # Example: 'persistent://public/default/my-topic'
 
+    # When the logs include the message's payload, which may hold personal data. "on_error": in the error logs only, for
+    # example of a message that couldn't be published or decoded, and is in no topic.
+    log_payload:          never # One of "never"; "on_error"; "always"
+
     # Shared by the producer, the consumer and the retry producers.
     connection:
 
@@ -349,6 +353,9 @@ acknowledged and a copy of it is sent again, with the delay from the retry strat
   of the topic receives the retry, so use it only when the transport is the topic's only subscription, as with a
   failure transport.
 
+Each copy gets an `original-message-id` property: the ID the message was first published with. It stays the same on
+every retry, so all the copies of a message can be linked to it.
+
 Use a `Shared` or `Key_Shared` subscription for retries with a delay: with the other types, Pulsar delivers the retry
 immediately.
 
@@ -386,9 +393,11 @@ framework:
 ```
 
 Messenger sends a message that has no retries left to the failure transport, which publishes it to the failure topic
-with its producer. With the topic at the root, the transport needs no `producer` section, unless you want to change the
-producer's defaults. Don't set `producer.name`: every worker sends its failed messages to the same failure topic, and
-the broker accepts only one connected producer per name, so the other workers would fail to send theirs.
+with its producer. A message received from Pulsar keeps its `original-message-id` property (see [Retries](#retries)), or
+gets one if it failed on its first attempt. With the topic at the root, the transport needs no `producer` section,
+unless you want to change the producer's defaults. Don't set `producer.name`: every worker sends its failed messages to
+the same failure topic, and the broker accepts only one connected producer per name, so the other workers would fail to
+send theirs.
 
 The `consumer` section is for `messenger:failed:show`, `messenger:failed:retry` and `messenger:failed:remove`, which
 read the failure topic. To find the messages, the transport receives the waiting ones without acknowledging them, until
@@ -433,6 +442,19 @@ subscription:
 ```bash
 pulsar-admin topics stats persistent://my-tenant/my-namespace/my-topic
 ```
+
+## Logging
+
+The transport logs on the `pulsar` channel. Each line has the message's ID, class and topic. The logs of retries and
+of messages sent to the failure transport also have the message's [`original-message-id`](#retries) as
+`original_message_id`.
+
+The payload may hold personal data, so it isn't logged by default. The `log_payload` option decides:
+
+- `never` (the default);
+- `on_error`: only in the error logs. For two errors, the log is then the only copy of the message: a message that
+  couldn't be published never reached the broker, and a message that couldn't be decoded is removed from the topic;
+- `always`: in every log line.
 
 ## Serializer
 

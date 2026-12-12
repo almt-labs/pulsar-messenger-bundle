@@ -54,16 +54,18 @@ final class PulsarSender implements SenderInterface
         $logContext = [
             'class' => $outgoingMessage->getMessageClass(),
             ...(null === $originalMessageId ? [] : ['original_message_id' => $originalMessageId]),
-            'payload' => $outgoingMessage->getPayload(),
         ];
         $logContext = ['topic' => $this->getTopic($logContext), ...$logContext];
+
+        $logPayload = $this->getLogPayload();
+        $successLogContext = [...$logContext, ...$logPayload->successContext($outgoingMessage->getPayload())];
 
         try {
             $messageId = $this->producerReconnector->send(
                 fn (): ?string => $this->getProducerConnection()->send($outgoingMessage),
                 fn () => $this->close(),
                 [
-                    ...$logContext,
+                    ...$successLogContext,
                     ...$this->getConnectionLogContext(),
                 ],
                 $this->producerFactory->getSendReconnect(),
@@ -82,7 +84,7 @@ final class PulsarSender implements SenderInterface
                 // No new message was stored, so there is no ID to return.
                 $this->logger->warning('Message discarded by the broker as a duplicate.', [
                     'sequence_id' => $outgoingMessage->getSequenceId(),
-                    ...$logContext,
+                    ...$successLogContext,
                 ]);
 
                 return $envelope;
@@ -90,7 +92,7 @@ final class PulsarSender implements SenderInterface
 
             $this->logger->info('Message published.', [
                 'id' => $messageId,
-                ...$logContext,
+                ...$successLogContext,
             ]);
 
             return $envelope->with(new TransportMessageIdStamp($messageId));
@@ -105,6 +107,7 @@ final class PulsarSender implements SenderInterface
                 self::SEND_FAILED_LOG,
                 [
                     ...$logContext,
+                    ...$logPayload->errorContext($outgoingMessage->getPayload()),
                     'exception' => $exception,
                 ]
             );
@@ -167,6 +170,18 @@ final class PulsarSender implements SenderInterface
             ]);
 
             throw new TransportException($exception->getMessage(), 0, $exception);
+        }
+    }
+
+    /**
+     * When the logs include the payload. Read after `getTopic()`, which fails first on an invalid config.
+     */
+    private function getLogPayload(): LogPayload
+    {
+        try {
+            return $this->producerFactory->getLogPayload();
+        } catch (OptionsException) {
+            return LogPayload::Never;
         }
     }
 

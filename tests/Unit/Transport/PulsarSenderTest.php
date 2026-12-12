@@ -66,6 +66,57 @@ final class PulsarSenderTest extends TestCase
         $this->createSender(logger: $logger)->send(new Envelope(new \stdClass()));
     }
 
+    #[DataProvider('logPayloadProvider')]
+    public function testSendLogsThePayloadOnlyWhenLogPayloadAllowsIt(
+        ?string $logPayload,
+        bool $sendFails,
+        bool $expected,
+    ): void {
+        $config = ['producer' => ['topic' => self::TOPIC]];
+        $this->producerFactory = $this->createProducerFactory(
+            null === $logPayload ? $config : [...$config, 'log_payload' => $logPayload],
+        );
+        $this->producerFactory->method('create')->willReturn($this->producer);
+
+        if ($sendFails) {
+            $this->producer->method('send')->willThrowException(new RuntimeException('Send failed'));
+        } else {
+            $this->producer->method('send')->willReturn('1:2:0');
+        }
+
+        $contexts = [];
+        $logger = $this->createStub(LoggerInterface::class);
+        foreach (['info', 'alert'] as $level) {
+            $logger->method($level)->willReturnCallback(
+                static function (string $message, array $context) use (&$contexts): void {
+                    $contexts[$message] = $context;
+                },
+            );
+        }
+
+        try {
+            $this->createSender(logger: $logger)->send(new Envelope(new \stdClass()));
+        } catch (TransportException) {
+        }
+
+        $context = $contexts[$sendFails ? 'Failed to publish message.' : 'Message published.'] ?? [];
+
+        self::assertSame($expected ? 'payload' : null, $context['payload'] ?? null);
+    }
+
+    /**
+     * @return iterable<string, array{?string, bool, bool}>
+     */
+    public static function logPayloadProvider(): iterable
+    {
+        yield 'default, published' => [null, false, false];
+        yield 'default, failed' => [null, true, false];
+        yield 'on_error, published' => ['on_error', false, false];
+        yield 'on_error, failed' => ['on_error', true, true];
+        yield 'always, published' => ['always', false, true];
+        yield 'always, failed' => ['always', true, true];
+    }
+
     public function testSendReconnectsAfterAConnectionErrorAndLogsAWarning(): void
     {
         $this->producer->expects($this->once())->method('send')->willThrowException(new IOException('Broken pipe'));

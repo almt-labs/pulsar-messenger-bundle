@@ -4,6 +4,7 @@ namespace AlmtLabs\MessengerPulsarBundle\Transport\Connection\Producer;
 
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\ConnectionOptionsFactory;
 use AlmtLabs\MessengerPulsarBundle\Transport\Connection\DsnSanitizer;
+use AlmtLabs\MessengerPulsarBundle\Transport\LogPayload;
 use AlmtLabs\MessengerPulsarBundle\Transport\PulsarTransportConfiguration;
 use Pulsar\Exception\ConnectException;
 use Pulsar\Exception\IOException;
@@ -71,6 +72,16 @@ class ProducerFactory
             ?? $this->getConfig()['topic']
             // unreachable: PulsarTransportConfiguration requires the topic at the root or in "producer"
             ?? throw new OptionsException('No topic configured for the Pulsar producer.');
+    }
+
+    /**
+     * When the logs include the message's payload.
+     *
+     * @throws OptionsException
+     */
+    public function getLogPayload(): LogPayload
+    {
+        return LogPayload::from($this->getConfig()['log_payload']);
     }
 
     /**

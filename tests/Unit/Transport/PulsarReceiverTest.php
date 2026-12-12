@@ -68,6 +68,37 @@ final class PulsarReceiverTest extends TestCase
         $this->createReceiver()->get();
     }
 
+    #[DataProvider('logPayloadProvider')]
+    public function testGetLogsThePayloadOnlyWhenLogPayloadAllowsIt(?string $logPayload, bool $expected): void
+    {
+        $config = ['consumer' => ['topic' => self::TOPIC, 'subscription' => ['name' => 'sub']]];
+        $this->createFactories(null === $logPayload ? $config : [...$config, 'log_payload' => $logPayload]);
+        $this->consumerFactory->method('create')->willReturn($this->consumer);
+        $this->consumer->method('receive')->willReturn($this->createMessage());
+
+        $contexts = [];
+        $logger = $this->createStub(LoggerInterface::class);
+        $logger->method('info')->willReturnCallback(
+            static function (string $message, array $context) use (&$contexts): void {
+                $contexts[$message] = $context;
+            },
+        );
+
+        [...$this->createReceiver(logger: $logger)->get()];
+
+        self::assertSame($expected ? 'payload' : null, $contexts['Message received.']['payload'] ?? null);
+    }
+
+    /**
+     * @return iterable<string, array{?string, bool}>
+     */
+    public static function logPayloadProvider(): iterable
+    {
+        yield 'default' => [null, false];
+        yield 'on_error' => ['on_error', false];
+        yield 'always' => ['always', true];
+    }
+
     public function testGetCreatesANewConnectionAfterAFailedReceive(): void
     {
         $this->consumer->method('receive')->willThrowException(new IOException('Reconnection Fail'));

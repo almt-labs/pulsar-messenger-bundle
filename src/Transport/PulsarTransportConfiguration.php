@@ -74,6 +74,7 @@ use Symfony\Component\Config\Definition\Processor;
  * }
  * @phpstan-type PulsarConfig array{
  *     topic?: ?string,
+ *     log_payload: string,
  *     connection?: PulsarConnectionConfig,
  *     producer?: PulsarProducerConfig,
  *     consumer?: PulsarConsumerConfig,
@@ -142,6 +143,15 @@ final class PulsarTransportConfiguration implements ConfigurationInterface
                 ->append(self::topicNode()
                     ->info('The topic of both sides. Set it here or in "producer"/"consumer", not in both.')
                 )
+                ->enumNode('log_payload')
+                    ->info(
+                        'When the logs include the message\'s payload, which may hold personal data. "on_error": in '
+                        .'the error logs only, for example of a message that couldn\'t be published or decoded, and is '
+                        .'in no topic.'
+                    )
+                    ->values(array_column(LogPayload::cases(), 'value'))
+                    ->defaultValue(LogPayload::Never->value)
+                ->end()
                 ->append(self::connectionNode())
                 ->append(self::producerNode())
                 ->append(self::consumerNode())

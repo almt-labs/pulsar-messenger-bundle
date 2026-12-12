@@ -13,7 +13,7 @@ use Pulsar\TLSOptions;
  * config processed by `PulsarTransportConfiguration`, so the defaults are already filled in; it checks what the
  * tree can't: that the TLS files exist.
  *
- * @phpstan-import-type PulsarConfig from PulsarTransportConfiguration
+ * @phpstan-import-type PulsarConnectionConfig from PulsarTransportConfiguration
  * @phpstan-import-type PulsarTlsConfig from PulsarTransportConfiguration
  */
 final class ConnectionOptionsFactory
@@ -21,8 +21,8 @@ final class ConnectionOptionsFactory
     /**
      * @template T of Options
      *
-     * @param T            $clientOptions
-     * @param PulsarConfig $config
+     * @param T                                          $clientOptions
+     * @param array{connection?: PulsarConnectionConfig} $config
      *
      * @return T
      *

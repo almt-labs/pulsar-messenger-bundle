@@ -62,17 +62,19 @@ final class PulsarRetrySender implements SenderInterface
             'retry_count' => $envelope->last(RedeliveryStamp::class)?->getRetryCount() ?? 0,
             'topic' => $topic,
             'class' => $outgoingMessage->getMessageClass(),
-            'payload' => $receivedMessage->getPayload(),
         ];
 
         $retryTopic = $this->getRetryTopic($topic, $logContext);
         $logContext['retry_topic'] = $retryTopic;
 
+        $logPayload = $this->getLogPayload();
+        $successLogContext = [...$logContext, ...$logPayload->successContext($receivedMessage->getPayload())];
+
         try {
             $retryMessageId = $this->producerReconnector->send(
                 fn (): ?string => $this->getRetryProducerConnection($retryTopic)->send($outgoingMessage),
                 fn () => $this->closeRetryProducerConnection($retryTopic),
-                [...$logContext],
+                $successLogContext,
                 $this->retryProducerFactory->getSendReconnect(),
             )
                 // Unexpected: a retry has no sequence ID, so the broker can't take it for a duplicate. Had it been
@@ -81,7 +83,7 @@ final class PulsarRetrySender implements SenderInterface
 
             $this->logger->info('Message sent to retry.', [
                 'retry_message_id' => $retryMessageId,
-                ...$logContext,
+                ...$successLogContext,
             ]);
 
             return $envelope->with(new TransportMessageIdStamp($retryMessageId));
@@ -93,6 +95,7 @@ final class PulsarRetrySender implements SenderInterface
                 self::SEND_FAILED_LOG,
                 [
                     ...$logContext,
+                    ...$logPayload->errorContext($receivedMessage->getPayload()),
                     'exception' => $exception,
                 ]
             );
@@ -142,6 +145,18 @@ final class PulsarRetrySender implements SenderInterface
             ]);
 
             throw new TransportException($exception->getMessage(), 0, $exception);
+        }
+    }
+
+    /**
+     * When the logs include the payload. Read after `getRetryTopic()`, which fails first on an invalid config.
+     */
+    private function getLogPayload(): LogPayload
+    {
+        try {
+            return $this->retryProducerFactory->getLogPayload();
+        } catch (OptionsException) {
+            return LogPayload::Never;
         }
     }
 
