@@ -4,6 +4,12 @@ framework:
             default_serializer: messenger.transport.symfony_serializer
         failure_transport: failed
 
+        buses:
+            messenger.bus.default:
+                middleware:
+                    # passes the retry count to SendPasswordResetEmailHandler, for its --handler-failures
+                    - AlmtLabs\MessengerPulsarBundle\Tests\App\Middleware\PassRetryCountToHandlerMiddleware
+
         transports:
             failed:
                 dsn: "%env(MESSENGER_TRANSPORT_DSN)%"

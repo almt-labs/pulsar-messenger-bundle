@@ -53,6 +53,13 @@ class PublishSendPasswordResetEmailCommand extends Command
             '0',
         );
         $this->addOption(
+            'handler-failures',
+            null,
+            InputOption::VALUE_REQUIRED,
+            'Number of first attempts of each message that fail, before --handler-failure-percentage applies',
+            '0',
+        );
+        $this->addOption(
             'handler-failure-percentage',
             null,
             InputOption::VALUE_REQUIRED,
@@ -107,6 +114,18 @@ class PublishSendPasswordResetEmailCommand extends Command
             return Command::INVALID;
         }
 
+        $handlerFailures = filter_var(
+            $input->getOption('handler-failures'),
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 0]],
+        );
+
+        if (false === $handlerFailures) {
+            $io->error('The --handler-failures option must be an integer, 0 or more.');
+
+            return Command::INVALID;
+        }
+
         $handlerFailurePercentage = filter_var(
             $input->getOption('handler-failure-percentage'),
             FILTER_VALIDATE_INT,
@@ -123,7 +142,12 @@ class PublishSendPasswordResetEmailCommand extends Command
             $recipient = 1 === $amount ? $email : self::numberEmail($email, $i);
 
             $this->bus->dispatch(
-                new SendPasswordResetEmail($recipient, $handlerFailurePercentage, $handlerSleep),
+                new SendPasswordResetEmail(
+                    $recipient,
+                    $handlerFailurePercentage,
+                    $handlerSleep,
+                    $handlerFailures,
+                ),
                 // Key by email so every reset request of the same user goes to the same partition, in order.
                 [new MessageKeyStamp($recipient)],
             );

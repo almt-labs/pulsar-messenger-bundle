@@ -29,8 +29,8 @@ make deploy
 This builds the PHP image, installs the Composer packages, clears the cache, starts the stack and creates the Pulsar
 tenants and namespaces. The stack in `docker/development/compose.yml` has five services:
 
-- `app`: PHP 8.2 CLI with the Symfony CLI, Composer, Xdebug and zstd. The repository is mounted at `/app`, and the
-  container runs with your user and group IDs, so the files it writes belong to you.
+- `app`: PHP 8.2 CLI with the Symfony CLI, Composer, Xdebug and zstd. The container runs with your user and group IDs, 
+  so the files it writes belong to you.
 - `pulsar`: a standalone Pulsar with JWT authentication, on `127.0.0.1:6650`, and with TLS too on `127.0.0.1:6651`. The
   TLS port requires a client certificate. The demo uses it.
 - `certs`: runs before `pulsar` and creates the missing self-signed certificates in the stack's `tls` volume, then
@@ -54,21 +54,34 @@ The development stack reads `.env`, `.env.dev` and `.env.local`; the test stack 
 | `make pulsar-admin cmd="..."` | Run `pulsar-admin`, already authenticated |
 | `make pulsar-reset` | Delete the Pulsar data and provision it again |
 
-To try the transport, send a message and consume it:
+To try the transport, publish messages, then consume them.
+
+Publish a message. The email address is optional (`messenger.pulsar@almt-labs.gov` by default):
 
 ```bash
-make console cmd="app:publish-send-password-reset-email"
-make console cmd="messenger:consume consumer -vv"
+make console cmd="app:publish-send-password-reset-email user@example.com -vvv"
 ```
 
-The publish command has options to try other scenarios:
+The publish command also has options to try other scenarios:
 
 | Option | What it does |
 |---|---|
 | `--amount` (`-a`) | Publish this many messages (1 by default) |
 | `--publish-sleep` (`-s`) | Sleep this many seconds after publishing each message |
-| `--handler-failure-percentage` | Chance that each attempt to handle a message fails, from 0 (never) to 100 (always) |
 | `--handler-sleep` | Make the handler sleep this many seconds on each attempt |
+| `--handler-failures` | Make the first this many attempts of each message fail |
+| `--handler-failure-percentage` | Chance that each attempt to handle a message fails, from 0 (never) to 100 (always) |
+
+The two failure options can be combined. With `--handler-failures=2 --handler-failure-percentage=30`, the first
+attempt and retry #1 always fail, and each later retry fails 30% of the time. The handler gets the retry count from
+the message's `RedeliveryStamp`, so the count holds across workers and restarts. A message retried from the failure
+transport (`messenger:failed:retry`) keeps its count too: it doesn't start again from 0.
+
+Then consume the messages:
+
+```bash
+make console cmd="messenger:consume consumer -vvv"
+```
 
 To build the image with another PHP version, set `PHP_VERSION` in `.env.local` (for example `PHP_VERSION=8.4`) and
 run `make build service=app`.

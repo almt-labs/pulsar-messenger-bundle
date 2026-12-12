@@ -11,6 +11,7 @@ final class SendPasswordResetEmail
         public readonly string $email,
         public readonly int $handlerFailurePercentage = 0,
         public readonly float $handlerSleep = 0,
+        public readonly int $handlerFailures = 0,
     ) {
     }
 }
