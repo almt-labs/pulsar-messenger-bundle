@@ -1,4 +1,4 @@
-name: messenger-pulsar
+name: pulsar-messenger-bundle
 
 services:
     # Creates the missing self-signed certificates of the broker and the client in the tls volume, then exits. It uses
@@ -130,8 +130,11 @@ services:
             PHP_IDE_CONFIG: serverName=messenger-pulsar
         extra_hosts:
             - "host.docker.internal:host-gateway"
+        # waits until the broker accepts connections, so a command run on a stopped stack doesn't fail while Pulsar
+        # starts; once it is up, the check returns at once
         depends_on:
-            - pulsar
+            pulsar:
+                condition: service_healthy
         volumes:
             - ../../:/app
             # the client certificates (MESSENGER_TLS_DIR)
