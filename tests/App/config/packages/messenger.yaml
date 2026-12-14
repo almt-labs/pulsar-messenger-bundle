@@ -7,8 +7,8 @@ framework:
         buses:
             messenger.bus.default:
                 middleware:
-                    # passes the retry count to SendPasswordResetEmailHandler, for its --handler-failures
-                    - AlmtLabs\MessengerPulsarBundle\Tests\App\Middleware\PassRetryCountToHandlerMiddleware
+                    # passes the failure count to SendPasswordResetEmailHandler, for its --handler-failures
+                    - AlmtLabs\MessengerPulsarBundle\Tests\App\Middleware\PassFailureCountToHandlerMiddleware
 
         transports:
             failed:

@@ -15,19 +15,19 @@ final class SendPasswordResetEmailHandler
     }
 
     /**
-     * @param int $retryCount how many times the message was retried (0 on the first attempt), passed by
-     *                        `PassRetryCountToHandlerMiddleware`
+     * @param int $failureCount how many times the message failed (0 on the first attempt), retries and the failure
+     *                          transport included, passed by `PassFailureCountToHandlerMiddleware`
      */
-    public function __invoke(SendPasswordResetEmail $message, int $retryCount = 0): void
+    public function __invoke(SendPasswordResetEmail $message, int $failureCount = 0): void
     {
         usleep((int) ($message->handlerSleep * 1_000_000));
 
-        // fails while fewer than `handlerFailures` retries have happened: with 0 (the default) no attempt fails here,
-        // with 2 the first attempt and retry #1 fail; the next attempts fail with `handlerFailurePercentage`
-        if ($retryCount < $message->handlerFailures) {
+        // fails while fewer than `handlerFailures` failures have happened: with 0 (the default) no attempt fails
+        // here, with 2 the first attempt and retry #1 fail; the next attempts fail with `handlerFailurePercentage`
+        if ($failureCount < $message->handlerFailures) {
             $this->fail(sprintf(
                 'Simulated handler failure (attempt %d of %d).',
-                $retryCount + 1,
+                $failureCount + 1,
                 $message->handlerFailures,
             ));
         }
