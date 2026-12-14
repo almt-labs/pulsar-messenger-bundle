@@ -324,6 +324,17 @@ systemd, the stopped worker starts again.
 - The next version of the transport, for Symfony Messenger 7.4, should fix the cause: it will use the `--keepalive`
   option of `messenger:consume` (Symfony 7.2 and later) to answer the broker while a handler runs.
 
+### Topic unloads stop the worker
+
+Pulsar unloads a topic to move it to another broker: to balance the load in a cluster, before a broker shuts down
+(for example during a rolling upgrade), or when an admin runs `pulsar-admin topics unload`. The broker then closes the
+topic's consumers, which must subscribe again.
+
+The Pulsar client doesn't support this yet: it takes the broker's command as an unknown one, so the next read throws a
+`TransportException` (`command parse fail`) and the worker stops. Run the workers under a process manager that
+restarts them, such as Supervisor or systemd: the new worker subscribes again, and the broker delivers the
+unacknowledged messages again.
+
 ### Consuming only some topics
 
 A transport that consumes several topics (`consumer.topics`) can be limited to some of them with `--queues`. Each
