@@ -18,7 +18,7 @@ tests and the test app need (FrameworkBundle, PHPUnit…) are in `require-dev`.
 [`AGENTS.md`](AGENTS.md) describes the architecture and the design decisions (lazy connections, the retry topics,
 the forked consumer) in detail. Read it before changing the transport.
 
-## Setup
+## 1. Setup
 
 Everything runs in Docker. You need Docker with Compose and GNU Make.
 
@@ -48,7 +48,7 @@ The development stack reads `.env`, `.env.dev` and `.env.local`; the test stack 
 |---|---|
 | `make deploy` | Build the image, reinstall the packages, clear the cache, start the stack, provision Pulsar |
 | `make up` / `make down` | Start or stop the stack |
-| `make test` | Run the test suites (see [Tests](#tests)) |
+| `make test` | Run the test suites (see [Tests](#2-tests)) |
 | `make composer cmd="..."` | Run Composer |
 | `make console cmd="..."` | Run Symfony console |
 | `make pulsar-admin cmd="..."` | Run `pulsar-admin`, already authenticated |
@@ -86,7 +86,7 @@ make console cmd="messenger:consume consumer -vvv"
 To build the image with another PHP version, set `PHP_VERSION` in `.env.local` (for example `PHP_VERSION=8.4`) and
 run `make build service=app`.
 
-## Tests
+## 2. Tests
 
 | Suite | Needs a broker | Command |
 |---|---|---|
@@ -113,7 +113,7 @@ In the integration and functional tests, one side goes through the bundle and th
 client (`tests/Support/PulsarTestClient`), never the other half of the transport. Otherwise a bug in the sender and a
 matching bug in the receiver could hide each other. `AGENTS.md` has the details.
 
-## Code quality
+## 3. Code quality
 
 | Command | What it does |
 |---|---|
@@ -132,7 +132,7 @@ Code style:
   update the list of changes in its docblock when you edit it, and compare upstream's `receive()` with the override
   when you update the client library.
 
-## Debugging with Xdebug
+## 4. Debugging with Xdebug
 
 Xdebug is installed in the image. Every `make` target runs with `XDEBUG_MODE=debug` (from `.env.dev`), and
 `make test` uses `debug,coverage`.
@@ -149,7 +149,7 @@ Xdebug slows PHP down. To turn it off for one command, pass `XDEBUG_MODE=off` to
 `make lint XDEBUG_MODE=off`); to turn it off by default, set `XDEBUG_MODE=off` in `.env.local`. A shell environment
 variable doesn't work, because the values from the env files win.
 
-## Continuous integration
+## 5. Continuous integration
 
 `.github/workflows/ci.yml` runs on pushes to the version branches (`1.x`, `2.x`) and on pull requests. It uses the
 same Makefile targets as above, so a change that passes `make check` locally should pass in CI.
@@ -158,7 +158,7 @@ same Makefile targets as above, so a change that passes `make check` locally sho
   version.
 - **Checks**: requirements, PHP-CS-Fixer, PHPStan and the security checks, on the PHP version of `.env`.
 
-## Commits and pull requests
+## 6. Commits and pull requests
 
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:`,
   `refactor:`, `test:`, `docs:`, `ci:`, `chore:`. Explain in the body why the change is needed. Mark a breaking

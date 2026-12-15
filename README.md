@@ -14,7 +14,7 @@ A [Symfony Messenger](https://symfony.com/doc/6.4/messenger.html) transport for
 - Message keys and sequence IDs (deduplication) through stamps.
 - JWT authentication, TLS and proxy connections.
 
-## Requirements
+## 1. Requirements
 
 - PHP 8.2 or later
 - Symfony 6.4 (Messenger, Config, Console)
@@ -24,7 +24,7 @@ A [Symfony Messenger](https://symfony.com/doc/6.4/messenger.html) transport for
 - `ext-zlib` or `ext-zstd`, only to use the `ZLIB` or `ZSTD` `compression_type`
 - Apache Pulsar. CI tests the bundle against Pulsar 3.3 and 4.0.
 
-## Installation
+## 2. Installation
 
 ```bash
 composer require almt-labs/pulsar-messenger-bundle
@@ -33,7 +33,7 @@ composer require almt-labs/pulsar-messenger-bundle
 The bundle registers the transport factory by itself: there's nothing to add to
 `services.yaml`.
 
-## Configuration
+## 3. Configuration
 
 A transport uses the bundle when its DSN starts with `pulsar://` or `pulsar+ssl://`. The DSN is the broker URL,
 for example `pulsar://localhost:6650`. Everything else goes under the transport's `options`.
@@ -68,11 +68,11 @@ framework:
   or consume-only. The options are validated the first
   time the transport is used, and every section that is set is checked, so an error in `consumer` also makes sending
   fail.
-- `consumer.retry` configures where and how failed messages are sent again (see [Retries](#retries)). It is optional.
+- `consumer.retry` configures where and how failed messages are sent again (see [Retries](#54-retries)). It is optional.
 - The topic can be set once at the root (`topic`), for both sides, or in `producer.topic` and
   `consumer.topic`/`consumer.topics`, but not in both places.
 
-### Options reference
+### 3.1 Options reference
 
 The options are validated: an unknown key, a wrong type or a value outside the allowed ones fails with a message
 that names the option. To print every option with its default value and description:
@@ -223,7 +223,7 @@ options:
                     interval:             1
 ```
 
-## Sending
+## 4. Sending
 
 Messages are sent with Messenger as usual. The serializer's body becomes the Pulsar payload, and its headers
 become the message properties. The returned envelope has a `TransportMessageIdStamp` with the Pulsar message ID.
@@ -277,7 +277,7 @@ broker can't be reached, so lower `max_attempts` (or set it to `0`) when a slow 
 in a web request. A send that reached the broker before the connection was lost can be published twice: use
 `MessageSequenceIdStamp` with deduplication to discard the duplicate.
 
-## Consuming
+## 5. Consuming
 
 ```bash
 php bin/console messenger:consume orders
@@ -289,7 +289,7 @@ broker delivers the message again, so handlers should be idempotent (at-least-on
 When a worker stops, it waits 300 ms before it closes its connections, so that the broker receives its last
 acknowledgements. A worker that is killed (`SIGKILL`) can't wait, so its last messages may be delivered again.
 
-### Slow handlers
+### 5.1 Slow handlers
 
 **A handler must finish before the broker's keep-alive timeout.** While a handler runs, the worker can't answer the
 broker's pings. If it runs for too long, the broker closes the connection and makes the unacknowledged messages
@@ -302,7 +302,7 @@ this repeats forever.
 
 To avoid it, raise `keepAliveIntervalSeconds` on the broker above the longest time a handler can take, with a margin.
 
-#### Why `receive_reconnect` is off by default
+#### 5.1.1 Why `receive_reconnect` is off by default
 
 Reconnecting wouldn't fix this problem; it would hide it. `consumer.receive_reconnect` applies only when the worker
 reads messages, not when it acknowledges them. So the lost acknowledgement would stay silent (the Pulsar client doesn't
@@ -317,14 +317,14 @@ stops. The message is still delivered again, but the error shows that a handler 
 keep-alive timeout. As long as you run the workers under a process manager that restarts them, such as Supervisor or
 systemd, the stopped worker starts again.
 
-#### What will change
+#### 5.1.2 What will change
 
 - A pull request to the Pulsar client makes it wait for the broker's answer to an acknowledgement. Once it is released,
   a lost acknowledgement will no longer be silent, so `receive_reconnect` could stay on without hiding the problem.
 - The next version of the transport, for Symfony Messenger 7.4, should fix the cause: it will use the `--keepalive`
   option of `messenger:consume` (Symfony 7.2 and later) to answer the broker while a handler runs.
 
-### Topic unloads stop the worker
+### 5.2 Topic unloads stop the worker
 
 Pulsar unloads a topic to move it to another broker: to balance the load in a cluster, before a broker shuts down
 (for example during a rolling upgrade), or when an admin runs `pulsar-admin topics unload`. The broker then closes the
@@ -335,7 +335,7 @@ The Pulsar client doesn't support this yet: it takes the broker's command as an 
 restarts them, such as Supervisor or systemd: the new worker subscribes again, and the broker delivers the
 unacknowledged messages again.
 
-### Consuming only some topics
+### 5.3 Consuming only some topics
 
 A transport that consumes several topics (`consumer.topics`) can be limited to some of them with `--queues`. Each
 queue name is one of the transport's configured topics, written exactly as in the config:
@@ -347,7 +347,7 @@ php bin/console messenger:consume orders --queues=persistent://public/default/or
 The worker subscribes to the named topics and, with `consumer.retry.topic_mode: derived`, to their retry topics, so
 a message that fails is retried by the same worker. A name that isn't a configured topic makes the worker fail.
 
-### Retries
+### 5.4 Retries
 
 When a handler fails and Messenger's `retry_strategy` allows another attempt, the bundle doesn't send a negative
 acknowledgement. It keeps Messenger's default behaviour, the same as with the other transports: the failed message is
@@ -372,7 +372,7 @@ immediately.
 
 The retry producers use the `connection` section and the optional `consumer.retry.producer` section, not the root
 `producer`, so a transport that sends and consumes can configure each side separately. When the connection to the broker
-is lost, they reconnect and publish the retry again, the same way as [when sending](#sending), up to
+is lost, they reconnect and publish the retry again, the same way as [when sending](#4-sending), up to
 `consumer.retry.producer.send_reconnect.max_attempts` times (3 by default).
 
 `consumer.retry.producer` has no `name` option, because every worker of a transport sends its retries to the same
@@ -380,7 +380,7 @@ retry topic, and Pulsar allows only one connected producer per name and topic: w
 send retries. A fixed name would only help deduplication, which doesn't apply to retries. The client gives each retry
 producer a random name instead.
 
-### Failure transport
+### 5.5 Failure transport
 
 A Pulsar transport can be Messenger's failure transport:
 
@@ -404,11 +404,11 @@ framework:
 ```
 
 Messenger sends a message that has no retries left to the failure transport, which publishes it to the failure topic
-with its producer. A message received from Pulsar keeps its `original-message-id` property (see [Retries](#retries)), or
-gets one if it failed on its first attempt. With the topic at the root, the transport needs no `producer` section,
-unless you want to change the producer's defaults. Don't set `producer.name`: every worker sends its failed messages to
-the same failure topic, and the broker accepts only one connected producer per name, so the other workers would fail to
-send theirs.
+with its producer. A message received from Pulsar keeps its `original-message-id` property (see
+[Retries](#54-retries)), or gets one if it failed on its first attempt. With the topic at the root, the transport needs
+no `producer` section, unless you want to change the producer's defaults. Don't set `producer.name`: every worker sends
+its failed messages to the same failure topic, and the broker accepts only one connected producer per name, so the
+other workers would fail to send theirs.
 
 The `consumer` section is for `messenger:failed:show`, `messenger:failed:retry` and `messenger:failed:remove`, which
 read the failure topic. To find the messages, the transport receives the waiting ones without acknowledging them, until
@@ -428,7 +428,7 @@ delays only to `Shared` and `Key_Shared` subscriptions: with `Exclusive` or `Fai
 once.
 
 
-### Message count
+### 5.6 Message count
 
 The transport doesn't count its messages, so `messenger:stats` reports every Pulsar transport as `Unable to get message
 count`, and the `messenger:failed:*` commands don't show how many messages are pending.
@@ -454,10 +454,10 @@ subscription:
 pulsar-admin topics stats persistent://my-tenant/my-namespace/my-topic
 ```
 
-## Logging
+## 6. Logging
 
 The transport logs on the `pulsar` channel. Each line has the message's ID, class and topic. The logs of retries and
-of messages sent to the failure transport also have the message's [`original-message-id`](#retries) as
+of messages sent to the failure transport also have the message's [`original-message-id`](#54-retries) as
 `original_message_id`.
 
 The payload may hold personal data, so it isn't logged by default. The `log_payload` option decides:
@@ -467,7 +467,7 @@ The payload may hold personal data, so it isn't logged by default. The `log_payl
   couldn't be published never reached the broker, and a message that couldn't be decoded is removed from the topic;
 - `always`: in every log line.
 
-## Serializer
+## 7. Serializer
 
 The transport works with any Messenger serializer. If you set the Symfony Serializer (JSON) as the transport
 serializer, install its packages too:
@@ -491,12 +491,12 @@ composer require symfony/serializer symfony/property-access
   Without it, sending fails with `Could not normalize object of type "Symfony\Component\Messenger\Stamp\BusNameStamp",
   no supporting normalizer found`.
 
-## Contributing
+## 8. Contributing
 
 Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to set up the project with
 Docker, run the tests against a local Pulsar broker, and try the transport in the test application.
 
-## License
+## 9. License
 
 MIT, see [LICENSE](LICENSE). The bundle includes adapted code from the Pulsar PHP client: see
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
