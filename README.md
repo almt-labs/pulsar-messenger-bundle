@@ -324,6 +324,34 @@ systemd, the stopped worker starts again.
 - The next version of the transport, for Symfony Messenger 7.4, should fix the cause: it will use the `--keepalive`
   option of `messenger:consume` (Symfony 7.2 and later) to answer the broker while a handler runs.
 
+#### 5.1.3 Retries can be published twice
+
+The retry producers don't share the consumer's connection. Each retry topic has its own producer, with its own
+connection to the broker, so with `consumer.retry.topic_mode: derived` each subscription of a topic has its own (see
+[Retries](#54-retries)). The broker's keep-alive timeout applies to every one of these connections, and the worker can't
+answer pings on any of them while a handler runs.
+
+When a handler fails, Messenger first publishes the retry copy and only then acknowledges the failed message. If the
+broker has closed the worker's connections in the meantime, the two sides don't recover the same way:
+
+1. The retry producer finds its connection lost, reconnects (`consumer.retry.producer.send_reconnect`) and publishes
+   the copy.
+2. The consumer can't reconnect to acknowledge (see [5.1.1](#511-why-receive_reconnect-is-off-by-default)). The
+   acknowledgement is lost, either silently or with a `TransportException` that stops the worker.
+
+Either way, the broker delivers the failed message again while its copy is already on the retry topic, so the
+message is handled twice.
+
+Until the version for Symfony Messenger 7.4 keeps the connections open with `--keepalive`
+(see [5.1.2](#512-what-will-change)):
+
+- Make handlers idempotent, and raise `keepAliveIntervalSeconds` as described above.
+- Or set `consumer.retry.producer.send_reconnect.max_attempts: 0`. A lost retry producer connection then stops the
+  worker before the copy is published, so the message is delivered again without a duplicate. The duplicate can still
+  happen if the broker received the copy just before closing the connection. Because the retry producers are only used
+  when a handler fails, they are idle for long periods and are the first connections the broker closes, so expect the
+  worker to stop more often.
+
 ### 5.2 Topic unloads stop the worker
 
 Pulsar unloads a topic to move it to another broker: to balance the load in a cluster, before a broker shuts down
@@ -373,7 +401,8 @@ immediately.
 The retry producers use the `connection` section and the optional `consumer.retry.producer` section, not the root
 `producer`, so a transport that sends and consumes can configure each side separately. When the connection to the broker
 is lost, they reconnect and publish the retry again, the same way as [when sending](#4-sending), up to
-`consumer.retry.producer.send_reconnect.max_attempts` times (3 by default).
+`consumer.retry.producer.send_reconnect.max_attempts` times (3 by default). Because the consumer can't reconnect the
+same way, a retry can be published twice: see [5.1.3](#513-retries-can-be-published-twice).
 
 `consumer.retry.producer` has no `name` option, because every worker of a transport sends its retries to the same
 retry topic, and Pulsar allows only one connected producer per name and topic: with a fixed name, only one worker could
